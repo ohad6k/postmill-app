@@ -34,10 +34,7 @@ export const runwayDescriptor: StudioDescriptor = {
           name: 'model',
           label: 'Model',
           default: 'gen4_turbo',
-          options: [
-            { value: 'gen4_turbo', label: 'Gen-4 Turbo' },
-            { value: 'gen3a_turbo', label: 'Gen-3 Alpha Turbo' },
-          ],
+          options: [{ value: 'gen4_turbo', label: 'Gen-4 Turbo' }],
         },
         { type: 'media', name: 'promptImage', label: 'Source image', accept: 'image', required: true },
         { type: 'prompt', name: 'prompt', label: 'Prompt', placeholder: 'Describe the motion…' },
