@@ -718,7 +718,7 @@ describe('FileService — saved-media notice', () => {
       { id: 'file-2', name: 'clip.mp4', originalName: 'clip.mp4' },
     ]);
     const notifications = makeNotification();
-    const service = new FileService(fileRepo, {} as any, notifications as any);
+    const service = new FileService(fileRepo, {} as any, undefined, notifications as any);
 
     await expect(
       service.notifySavedMedia('org-1', 'user-1', ['file-1', 'file-2', 'file-1'])
@@ -754,7 +754,7 @@ describe('FileService — saved-media notice', () => {
     const { fileRepo, model } = makeRepo();
     model.file.findMany.mockResolvedValue([]);
     const notifications = makeNotification();
-    const service = new FileService(fileRepo, {} as any, notifications as any);
+    const service = new FileService(fileRepo, {} as any, undefined, notifications as any);
 
     await expect(
       service.notifySavedMedia('org-1', 'user-1', ['file-other-org'])
@@ -770,7 +770,7 @@ describe('FileService — saved-media notice', () => {
     const notifications = {
       notify: vi.fn().mockRejectedValue(new Error('smtp down')),
     };
-    const service = new FileService(fileRepo, {} as any, notifications as any);
+    const service = new FileService(fileRepo, {} as any, undefined, notifications as any);
 
     await expect(
       service.notifySavedMedia('org-1', 'user-1', ['file-1'])
