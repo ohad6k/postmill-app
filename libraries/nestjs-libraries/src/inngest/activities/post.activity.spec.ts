@@ -159,7 +159,8 @@ describe('PostActivity.searchForMissingThreeHoursPosts PUBLISHING recovery (0.7 
     expect(order).toEqual(['recover', 'find']);
   });
 
-  it('cancels lingering runs and notifies the user for rows whose publish outcome is unknown (KAN-948)', async () => {
+  it('cancels lingering runs and sends a neutral review notice for rows whose publish outcome is unknown (KAN-948)', async () => {
+    const notifyPostPublishOutcomeUnknown = vi.fn().mockResolvedValue(undefined);
     const notifyPostPublishFailure = vi.fn().mockResolvedValue(undefined);
     const dispatchEvent = vi.fn().mockResolvedValue(undefined);
     const { activity } = build({
@@ -181,7 +182,10 @@ describe('PostActivity.searchForMissingThreeHoursPosts PUBLISHING recovery (0.7 
         }),
         searchForMissingThreeHoursPosts: vi.fn().mockResolvedValue([]),
       },
-      _notificationService: { notifyPostPublishFailure },
+      _notificationService: {
+        notifyPostPublishFailure,
+        notifyPostPublishOutcomeUnknown,
+      },
       _webhookService: { dispatchEvent },
     });
 
@@ -195,28 +199,24 @@ describe('PostActivity.searchForMissingThreeHoursPosts PUBLISHING recovery (0.7 
     expect(
       sendMock.mock.calls.filter((c) => c[0]?.name === 'post/publish')
     ).toHaveLength(0);
-    // Each flagged row notifies through NotificationService and the webhook.
-    expect(notifyPostPublishFailure).toHaveBeenCalledTimes(2);
-    expect(notifyPostPublishFailure).toHaveBeenNthCalledWith(
+    // The outcome is unknown, so each flagged row gets the neutral review
+    // notice, never the definite-failure notice or the post.failed webhook.
+    expect(notifyPostPublishFailure).not.toHaveBeenCalled();
+    expect(dispatchEvent).not.toHaveBeenCalled();
+    expect(notifyPostPublishOutcomeUnknown).toHaveBeenCalledTimes(2);
+    expect(notifyPostPublishOutcomeUnknown).toHaveBeenNthCalledWith(
       1,
       'org-1',
       'X',
       'post-a',
-      undefined,
       expect.stringContaining('Publish outcome unknown')
     );
-    expect(notifyPostPublishFailure).toHaveBeenNthCalledWith(
+    expect(notifyPostPublishOutcomeUnknown).toHaveBeenNthCalledWith(
       2,
       'org-2',
       'Bluesky',
       'post-b',
-      undefined,
       expect.stringContaining('Publish outcome unknown')
-    );
-    expect(dispatchEvent).toHaveBeenCalledWith(
-      'org-1',
-      'post.failed',
-      expect.objectContaining({ postId: 'post-a' })
     );
   });
 });
@@ -495,6 +495,37 @@ describe('PostActivity.notifyPostFailed post.failed dispatch', () => {
     await expect(
       activity.notifyPostFailed('org-1', 'My X', 'p1', 'comment', 'boom')
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('PostActivity.notifyPostPublishOutcomeUnknown', () => {
+  it('sends the neutral notice and never dispatches post.failed', async () => {
+    const notifyPostPublishOutcomeUnknown = vi.fn().mockResolvedValue(undefined);
+    const notifyPostPublishFailure = vi.fn().mockResolvedValue(undefined);
+    const dispatchEvent = vi.fn().mockResolvedValue(undefined);
+    const { activity } = build({
+      _notificationService: {
+        notifyPostPublishOutcomeUnknown,
+        notifyPostPublishFailure,
+      },
+      _webhookService: { dispatchEvent },
+    });
+
+    await activity.notifyPostPublishOutcomeUnknown(
+      'org-1',
+      'My X',
+      'p1',
+      'Publish outcome unknown: verify the channel.'
+    );
+
+    expect(notifyPostPublishOutcomeUnknown).toHaveBeenCalledWith(
+      'org-1',
+      'My X',
+      'p1',
+      'Publish outcome unknown: verify the channel.'
+    );
+    expect(notifyPostPublishFailure).not.toHaveBeenCalled();
+    expect(dispatchEvent).not.toHaveBeenCalled();
   });
 });
 

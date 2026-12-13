@@ -25,9 +25,11 @@ dayjs.extend(weekOfYear);
 dayjs.extend(isSameOrAfter);
 dayjs.extend(utc);
 
-// KAN-948: a stale PUBLISHING row without a release id may or may not have been
-// accepted by the provider (the run can die between `post-social` and
-// `update-post`). Never re-queue it automatically — surface it to an operator.
+// KAN-948: a stale PUBLISHING row that reached the provider, or that predates
+// the claim marker, may have been accepted by the provider (the run can die
+// between `post-social` and `update-post`). Those rows are never re-queued
+// automatically — surface them to an operator. A row that was claimed but never
+// attempted is safe to re-queue.
 export const STALE_PUBLISHING_REVIEW_MESSAGE =
   'Publish outcome unknown: the publish run ended after claiming this post. Verify the channel before rescheduling.';
 
@@ -900,9 +902,12 @@ export class PostsRepository {
   // `mark-error` (e.g. a long DB outage), leaving the row PUBLISHING with a stale
   // release id from an earlier cycle. Re-queueing that row republishes it.
   //
-  // Staleness is measured from the claim, not `publishDate`: a recovery-enqueued
-  // run already has an old `publishDate`, and using it would flag every live run
-  // at the next hourly sweep. The 2-day `publishDate` floor stays.
+  // For claimed rows staleness is measured from the claim, not `publishDate`:
+  // a recovery-enqueued run already has an old `publishDate`, and using it would
+  // flag every live run at the next hourly sweep. Rows with no claim marker
+  // (claimed by pre-deploy pods) keep the old `publishDate` clock, so a run that
+  // is still in flight during a rolling deploy is not failed and cancelled. The
+  // 2-day `publishDate` floor stays.
   //
   // Partition:
   //   - claimed but never attempted (publishClaimedAt set, publishAttemptedAt
@@ -920,7 +925,10 @@ export class PostsRepository {
         integrationId: { not: null },
         publishDate: { gte: now.subtract(2, 'day').toDate() },
         OR: [
-          { publishClaimedAt: null },
+          {
+            publishClaimedAt: null,
+            publishDate: { lt: now.subtract(3, 'hour').toDate() },
+          },
           { publishClaimedAt: { lt: now.subtract(3, 'hour').toDate() } },
         ],
       };

@@ -228,10 +228,31 @@ describe('PostsRepository', () => {
       expect(Math.abs(lower.diff(now, 'hour') + 48)).toBeLessThanOrEqual(1);
 
       expect(where.OR).toHaveLength(2);
-      expect(where.OR[0]).toEqual({ publishClaimedAt: null });
+      expect(where.OR[0].publishClaimedAt).toBeNull();
+      const unclaimedBefore = dayjs.utc(where.OR[0].publishDate.lt);
+      expect(
+        Math.abs(unclaimedBefore.diff(now, 'hour') + 3)
+      ).toBeLessThanOrEqual(1);
       const claimedBefore = dayjs.utc(where.OR[1].publishClaimedAt.lt);
       expect(Math.abs(claimedBefore.diff(now, 'hour') + 3)).toBeLessThanOrEqual(1);
       expect(updateMany).not.toHaveBeenCalled();
+    });
+
+    it('gives marker-less rows the three-hour publish-date grace, not an immediate flag', async () => {
+      const findMany = vi.fn().mockResolvedValue([]);
+      const repository = Object.create(PostsRepository.prototype) as PostsRepository;
+      (repository as any)._post = { model: { post: { findMany, updateMany: vi.fn() } } };
+
+      await repository.recoverStalePublishing();
+
+      const where = findMany.mock.calls[0][0].where;
+      const now = dayjs.utc();
+      const grace = dayjs.utc(where.OR[0].publishDate.lt);
+      expect(where.OR[0].publishClaimedAt).toBeNull();
+      expect(Math.abs(grace.diff(now, 'hour') + 3)).toBeLessThanOrEqual(1);
+      // A recent marker-less row (publishDate two minutes ago) is inside the
+      // grace window, so it is not stale and cannot be failed or cancelled.
+      expect(dayjs.utc().subtract(2, 'minute').isBefore(grace)).toBe(false);
     });
   });
 

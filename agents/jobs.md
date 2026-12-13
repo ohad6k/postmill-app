@@ -147,20 +147,26 @@ run died — the run may have called the provider and then lost `update-post` an
 
 `PostsRepository.recoverStalePublishing()` (called by `PostActivity
 .searchForMissingThreeHoursPosts` before the QUEUE finder) uses the same 2-day `publishDate`
-floor as the finder, but measures staleness from `publishClaimedAt` (`null` or older than
-3 h), not `publishDate`: a recovery-enqueued run already has an old publish date and must not
-be flagged while it is still live. It partitions stale rows:
+floor as the finder, but measures staleness from `publishClaimedAt` (older than 3 h), not
+`publishDate`: a recovery-enqueued run already has an old publish date and must not be
+flagged while it is still live. A row with no `publishClaimedAt` was claimed before the
+column existed; it keeps the old clock (`publishDate` older than 3 h), so a run in flight at
+deploy is not flagged. It partitions stale rows:
 
 - **claimed but never attempted** (`publishClaimedAt` set, `publishAttemptedAt` null) — the
   run died before reaching the provider (for example in `get-posts-list`, a pause check or a
   token refresh). Reset to `QUEUE` so the finder retries it.
 - **attempted** (`publishAttemptedAt` set) — the outcome is unknown; the provider may have
   accepted the post. Move the row to `ERROR` with `STALE_PUBLISHING_REVIEW_MESSAGE`, send
-  `post/cancel` so any lingering run stops, and notify the user through
-  `notifyPostFailed` (`post_failed`, also fires the `post.failed` webhook). An operator
-  verifies the channel before rescheduling.
+  `post/cancel` so any lingering run stops, and send the neutral
+  `notifyPostPublishOutcomeUnknown` notice (`post_failed` category, stating the outcome is
+  unknown and the channel must be verified). It deliberately does **not** emit the
+  `post.failed` webhook, because that signal means the post definitely failed and would
+  invite a retry that could double-publish. An operator verifies the channel before
+  rescheduling.
 - **unstamped** (no `publishClaimedAt` at all, e.g. rows already `PUBLISHING` at deploy) —
-  treat as potentially published: flag `ERROR` the same way rather than re-queueing.
+  once their `publishDate` is more than 3 h old, treat as potentially published: flag
+  `ERROR` the same way rather than re-queueing.
 
 A stale release id is **not** evidence: `updatePost` writes `state: PUBLISHED` and the release
 id together, so a `PUBLISHING` row with a release id holds one from an earlier cycle.

@@ -231,11 +231,10 @@ export class PostActivity {
             data: { postId: flagged.id },
           });
         }
-        await this.notifyPostFailed(
+        await this.notifyPostPublishOutcomeUnknown(
           flagged.organizationId,
           flagged.integrationName,
           flagged.id,
-          undefined,
           STALE_PUBLISHING_REVIEW_MESSAGE
         );
       }
@@ -686,6 +685,23 @@ export class PostActivity {
       integrationName,
       releaseURL,
       postId
+    );
+  }
+
+  // KAN-948: a stale PUBLISHING row whose outcome is unknown is not a confirmed
+  // publish failure, so it gets a neutral review notice and no `post.failed`
+  // webhook (which would invite an automated retry that may double-publish).
+  async notifyPostPublishOutcomeUnknown(
+    orgId: string,
+    integrationName: string,
+    postId: string,
+    errMessage?: string
+  ) {
+    await this._notificationService.notifyPostPublishOutcomeUnknown(
+      orgId,
+      integrationName,
+      postId,
+      errMessage
     );
   }
 
