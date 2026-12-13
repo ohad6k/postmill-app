@@ -10,14 +10,13 @@ import {
   Param,
   Post,
   Query,
-  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { GetOrgFromRequest } from '@postmill-ai/nestjs-libraries/user/org.from.request';
-import { Organization } from '@prisma/client';
+import { GetUserFromRequest } from '@postmill-ai/nestjs-libraries/user/user.from.request';
+import { Organization, User } from '@prisma/client';
 import { CheckPolicies } from '@postmill-ai/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@postmill-ai/backend/services/auth/permissions/permission.exception.class';
 import { ApiTags } from '@nestjs/swagger';
@@ -48,6 +47,7 @@ import { VoiceoverScriptDto } from '@postmill-ai/nestjs-libraries/dtos/ai/voiceo
 import { VideoFunctionDto } from '@postmill-ai/nestjs-libraries/dtos/videos/video.function.dto';
 import { BrandsService } from '@postmill-ai/nestjs-libraries/brands/brands.service';
 import { FileService } from '@postmill-ai/nestjs-libraries/database/prisma/file/file.service';
+import { NotificationService } from '@postmill-ai/nestjs-libraries/database/prisma/notifications/notification.service';
 import { AiDefaultsService, DefaultNotConfiguredError } from '@postmill-ai/nestjs-libraries/ai/defaults/ai-defaults.service';
 import { DefaultsResolutionService } from '@postmill-ai/nestjs-libraries/ai/defaults/defaults-resolution.service';
 import { AiMediaService } from '@postmill-ai/nestjs-libraries/ai/governance/media.service';
@@ -77,7 +77,8 @@ export class MediaController {
     private _stockMediaService: StockMediaService,
     private _brandsService: BrandsService,
     private _videoSegmentTransform: VideoSegmentTransformService,
-    private _designerAssistant: DesignerAssistantService
+    private _designerAssistant: DesignerAssistantService,
+    private _notificationService: NotificationService
   ) {}
 
   @Post('/generate-video')
@@ -259,10 +260,25 @@ export class MediaController {
   @RequirePermission('media', 'create')
   async generateImage(
     @GetOrgFromRequest() org: Organization,
-    @Req() req: Request,
     @Body('prompt') prompt: string,
     isPicturePrompt = false
   ) {
+    const url = await this._generateImageUrl(org, prompt, isPicturePrompt);
+    const dataUrl = await this._aiMediaService.urlToBase64Image(url);
+    return { output: dataUrl };
+  }
+
+  /**
+   * Runs everything that happens BEFORE the image provider bills the org:
+   * prompt validation, the optional low-reasoning rewrite, and the generation
+   * call itself. Post-billing work (download and save) belongs to the caller so
+   * a failure there can be recorded against the requester.
+   */
+  private async _generateImageUrl(
+    org: Organization,
+    prompt: string,
+    isPicturePrompt: boolean
+  ): Promise<string> {
     try {
       if (typeof prompt !== 'string' || !prompt.trim()) {
         throw new BadRequestException('prompt must be a non-empty string');
@@ -288,9 +304,7 @@ export class MediaController {
           );
         }
       }
-      const url = await this._aiDefaults.textToImage(org.id, finalPrompt);
-      const dataUrl = await this._aiMediaService.urlToBase64Image(url);
-      return { output: dataUrl };
+      return await this._aiDefaults.textToImage(org.id, finalPrompt);
     } catch (err) {
       if (err instanceof DefaultNotConfiguredError) {
         throw new HttpException({ error: err.message, category: err.category }, HttpStatus.CONFLICT);
@@ -304,15 +318,42 @@ export class MediaController {
   @RequirePermission('media', 'create')
   async generateImageFromText(
     @GetOrgFromRequest() org: Organization,
-    @Req() req: Request,
+    @GetUserFromRequest() user: User,
     @Body('prompt') prompt: string
   ) {
-    const image = await this.generateImage(org, req, prompt, true);
-    if (!image) {
-      return false;
+    // `_generateImageUrl` is the billing boundary: once it resolves, the org
+    // has paid for an image and every later failure must leave a durable
+    // record for the requester instead of only a transient error.
+    const url = await this._generateImageUrl(org, prompt, true);
+    let output: string;
+    try {
+      output = await this._aiMediaService.urlToBase64Image(url);
+    } catch (err) {
+      await this._notifyGeneratedImageNotSaved(org.id, user?.id, 'download-failed');
+      throw err;
     }
-    const output = (image as { output: string }).output;
-    return this._aiMediaService.saveUrlToFile(org.id, output, 'generated');
+    try {
+      return await this._aiMediaService.saveUrlToFile(org.id, output, 'generated');
+    } catch (err) {
+      await this._notifyGeneratedImageNotSaved(org.id, user?.id, 'save-failed');
+      throw err;
+    }
+  }
+
+  private async _notifyGeneratedImageNotSaved(
+    orgId: string,
+    userId: string | undefined,
+    reason: 'download-failed' | 'save-failed'
+  ) {
+    if (!userId) return;
+    try {
+      await this._notificationService.notifyGeneratedImageNotSaved(orgId, userId, reason);
+    } catch (notifyErr) {
+      // Never mask the generation/save failure because the notice failed.
+      this._logger.warn(
+        `Generated image loss notification failed: ${(notifyErr as Error).message}`
+      );
+    }
   }
 
   @Post('/remove-background')
