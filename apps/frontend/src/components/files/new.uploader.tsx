@@ -433,7 +433,12 @@ export function useUppyUploader(props: {
               name: item.url.split('/').pop(),
               originalName: item.name || '',
               path: item.url,
-              order: +item.user_meta.addedOrder,
+              // Transloadit documents `user_meta` as optional on assembly
+              // results: a derived result may omit the object or send an empty
+              // one. Read it defensively so a single unannotated result cannot
+              // reject the whole completion before any row is saved; it keeps
+              // the same order-0 fallback used for `result.successful` above.
+              order: +(item.user_meta?.addedOrder ?? 0),
             }));
           }),
           (item) => item.name
