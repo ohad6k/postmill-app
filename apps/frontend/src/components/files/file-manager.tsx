@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@postmill-ai/helpers/utils/custom.fetch';
 import { useDebounce } from 'use-debounce';
@@ -25,7 +25,7 @@ import { useContextMenu } from '@postmill-ai/frontend/components/ui/use-context-
 import { RenameDialog } from '@postmill-ai/frontend/components/files/rename-dialog';
 import { useMediaDirectory } from '@postmill-ai/react/helpers/use.media.directory';
 import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { EmptyState } from '@postmill-ai/frontend/components/ui/empty-state';
@@ -182,6 +182,7 @@ export const FileManager: FC<{
   const modals = useModals();
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const mediaDirectory = useMediaDirectory();
   const { openFile: openFileInDesigner, pendingFileId: designerPendingFileId } = useOpenFileInDesigner();
   const [page, setPage] = useState(0);
@@ -350,6 +351,52 @@ export const FileManager: FC<{
     },
     [modals, mutate, mutateFolders]
   );
+
+  // Keep the latest preview handler without making it an effect dependency:
+  // `useModals()` returns a fresh object every render, so `handleFileClick`
+  // changes identity constantly and would tear down an in-flight lookup (and
+  // set its `cancelled` flag) on any ordinary re-render before the response
+  // could open the preview.
+  const handleFileClickRef = useRef(handleFileClick);
+  useEffect(() => {
+    handleFileClickRef.current = handleFileClick;
+  }, [handleFileClick]);
+
+  // `/files?fileId=<id>` is a deep link to one file (generated-image
+  // notifications link here). The id may not be on the current page of the
+  // grid, so resolve it directly and open its preview. Strip the param once
+  // handled so closing the preview and refreshing does not reopen it.
+  const requestedFileId = urlSync ? searchParams?.get('fileId') : null;
+  const handledFileId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!requestedFileId || handledFileId.current === requestedFileId) return;
+    handledFileId.current = requestedFileId;
+    let cancelled = false;
+    const clearRequestedFileId = () => {
+      if (typeof window === 'undefined') return;
+      const url = new URL(window.location.href);
+      url.searchParams.delete('fileId');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    };
+    fetch(`/files/by-ids?ids=${encodeURIComponent(requestedFileId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        const file = body?.results?.[0];
+        if (!cancelled && file) handleFileClickRef.current(file);
+      })
+      .catch(() => {
+        // A deleted file (or a transient read failure) leaves the grid as-is.
+      })
+      .finally(() => {
+        // Consume the one-shot param only after the lookup settles. Removing
+        // it earlier makes the router drop `fileId` mid-flight, and the
+        // resulting re-render would cancel the pending preview open.
+        if (!cancelled) clearRequestedFileId();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [requestedFileId, fetch]);
 
   // With `urlSync` the navigation IS the state change: pushing the path makes
   // `selectedFolderId` above resolve to the new folder on the next render, and
