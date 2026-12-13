@@ -718,6 +718,8 @@ export const Editor: FC<{
   }, [emojiPickerOpen]);
   const t = useT();
   const toaster = useToaster();
+  const fetch = useFetch();
+  const [savedNotice, setSavedNotice] = useState<{ count: number } | null>(null);
   const [editorInstance, setEditorInstance] = useState<any>(null);
   const editorRef = useCallback(
     (instance: { editor: any } | null) => {
@@ -727,10 +729,60 @@ export const Editor: FC<{
   );
   const [loading, setLoading] = useState(false);
 
+  // Some hosts (the thread finisher) store text only and intentionally pass no
+  // `appendImages`. By the time this runs the upload has already persisted the
+  // File row and consumed quota, so the media must be surfaced instead of
+  // dropped: toast + inline notice + a persistent in-app notification linking
+  // to Files. See KAN-1847.
+  const notifySavedToFiles = useCallback(
+    async (result: any[]) => {
+      const saved = (Array.isArray(result) ? result : []).filter(
+        (item) => item && typeof item.id === 'string'
+      );
+      setSavedNotice({ count: Math.max(saved.length, 1) });
+      toaster.show(
+        t(
+          'media_saved_to_files_notice',
+          'Media was saved to Files because this field cannot attach it.'
+        ),
+        'warning',
+        '/files',
+        t('open_files', 'Open Files')
+      );
+
+      if (!saved.length) {
+        return;
+      }
+
+      try {
+        await fetch('/files/saved-notice', {
+          method: 'POST',
+          body: JSON.stringify({ fileIds: saved.map((item) => item.id) }),
+        });
+      } catch {
+        // The toast and inline notice still tell the user where the file went.
+      }
+    },
+    [fetch, toaster, t]
+  );
+
   const uppy = useUppyUploader({
     onUploadSuccess: (result: any) => {
-      appendImages(result);
-      uppy.clear();
+      try {
+        if (appendImages) {
+          appendImages(result);
+        } else {
+          void notifySavedToFiles(result);
+        }
+      } catch (error) {
+        // A host append handler can fail after the row was already saved.
+        // Never lose the media silently when that happens.
+        console.error('Failed to attach uploaded media', error);
+        void notifySavedToFiles(result);
+      } finally {
+        // Always release the uploader, even when the append handler throws.
+        uppy.clear();
+      }
     },
     allowedFileTypes: 'image/*,video/mp4',
     onStart: () => {},
@@ -1067,6 +1119,26 @@ export const Editor: FC<{
             </div>
             <div>{childButton}</div>
           </div>
+          {savedNotice && (
+            <div
+              role="status"
+              className="mt-[8px] flex flex-wrap items-center gap-[6px] rounded-[6px] border border-newTableBorder bg-newBgColorInner px-[10px] py-[8px] text-[12px] text-textColor"
+            >
+              <span>
+                {t(
+                  'media_saved_to_files_inline',
+                  '{{count}} upload(s) were saved to Files because this field cannot attach media.',
+                  { count: savedNotice.count }
+                )}
+              </span>
+              <a
+                href="/files"
+                className="font-medium text-btnPrimaryAccent underline"
+              >
+                {t('open_files', 'Open Files')}
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </div>

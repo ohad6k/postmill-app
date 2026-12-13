@@ -15,6 +15,7 @@ const mockSoftDelete = vi.fn();
 const mockRestore = vi.fn();
 const mockDeleteFile = vi.fn();
 const mockSaveMediaInformation = vi.fn();
+const mockNotifySavedWithoutDestination = vi.fn();
 const mockCreateFolder = vi.fn();
 const mockUpdateFolder = vi.fn();
 const mockDeleteFolder = vi.fn();
@@ -44,6 +45,7 @@ vi.mock('@postmill-ai/nestjs-libraries/database/prisma/file/file.service', () =>
     restore = mockRestore;
     deleteFile = mockDeleteFile;
     saveMediaInformation = mockSaveMediaInformation;
+    notifySavedWithoutDestination = mockNotifySavedWithoutDestination;
     createFolder = mockCreateFolder;
     updateFolder = mockUpdateFolder;
     deleteFolder = mockDeleteFolder;
@@ -159,6 +161,7 @@ describe('FilesController', () => {
       'uploadServer',
       'uploadSimple',
       'saveMedia',
+      'savedMediaNotice',
       'deleteFile',
       'saveMediaInformation',
       'getFolderTree',
@@ -367,6 +370,28 @@ describe('FilesController', () => {
       const result = await controller.saveMedia(org, { path: 'https://cdn.example.com/x.png' } as any);
       expect(result).toBe(false);
       expect(mockImportFromPath).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // POST /saved-notice
+  // ---------------------------------------------------------------------------
+  describe('POST /saved-notice', () => {
+    it('records a notice for the current user and organization', async () => {
+      const controller = makeController();
+      mockNotifySavedWithoutDestination.mockResolvedValue({ notified: true });
+      const user = { id: 'user-1' } as any;
+
+      const result = await controller.savedMediaNotice(user, org, {
+        fileIds: ['file-1', 'file-2'],
+      });
+
+      expect(mockNotifySavedWithoutDestination).toHaveBeenCalledWith(
+        'org-1',
+        'user-1',
+        ['file-1', 'file-2']
+      );
+      expect(result).toEqual({ notified: true });
     });
   });
 
