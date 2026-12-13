@@ -8,6 +8,7 @@ const mockReplace = vi.fn();
 let mockPermissionAllowed = true;
 const mockPushState = vi.spyOn(window.history, 'pushState');
 const navigation = { pathname: '/files' };
+let searchParams = new URLSearchParams();
 
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string, vars?: Record<string, unknown>) =>
@@ -36,6 +37,7 @@ vi.mock('@postmill-ai/react/toaster/toaster', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
   usePathname: () => navigation.pathname,
+  useSearchParams: () => searchParams,
 }));
 vi.mock('@postmill-ai/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal: vi.fn(), closeAll: vi.fn() }),
@@ -81,10 +83,13 @@ const FILES = [
   },
 ];
 
-const respondWith = ({ files = FILES, folders = FOLDERS }: { files?: unknown[]; folders?: unknown[] } = {}) => {
+const respondWith = ({ files = FILES, folders = FOLDERS, byIds = [] }: { files?: unknown[]; folders?: unknown[]; byIds?: unknown[] } = {}) => {
   mockFetch.mockImplementation((url: string) => {
     if (url.startsWith('/files/folders')) {
       return Promise.resolve({ ok: true, json: async () => folders });
+    }
+    if (url.startsWith('/files/by-ids')) {
+      return Promise.resolve({ ok: true, json: async () => ({ results: byIds }) });
     }
     return Promise.resolve({ ok: true, json: async () => ({ results: files, pages: 1 }) });
   });
@@ -105,6 +110,7 @@ beforeEach(() => {
   mockPushState.mockClear();
   window.history.replaceState(null, '', '/files');
   navigation.pathname = '/files';
+  searchParams = new URLSearchParams();
   respondWith();
 });
 afterEach(cleanup);
@@ -275,7 +281,9 @@ describe('FileManager sidebar', () => {
 const lastFilesQuery = () => {
   const call = [...mockFetch.mock.calls]
     .reverse()
-    .find(([url]: [string]) => !url.startsWith('/files/folders'));
+    .find(([url]: [string]) =>
+      !url.startsWith('/files/folders') && !url.startsWith('/files/by-ids')
+    );
   return call ? (call[0] as string) : '';
 };
 
@@ -412,6 +420,77 @@ describe('FileManager URL sync', () => {
 
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1'));
     expect(mockPushState).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('FileManager ?highlight deep link', () => {
+  const LOGO_FILE = {
+    ...FILES[0],
+    id: 'f-logo',
+    name: 'f-logo.png',
+    originalName: 'logo.png',
+    path: '/uploads/f-logo.png',
+    folderId: 'd1a',
+  };
+
+  it("opens the resolved file's folder and keeps the reveal in the query", async () => {
+    // Agent "View in library" links only know the file id
+    // (`/files?highlight=<id>`). The library must resolve it through the
+    // org-scoped by-ids lookup, then open the folder that holds the file.
+    searchParams = new URLSearchParams('highlight=f-logo');
+    respondWith({ byIds: [LOGO_FILE] });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith(
+        '/files/Brand%20assets/Logos?highlight=f-logo',
+        { scroll: false }
+      )
+    );
+  });
+
+  it('selects and scrolls to the file once its own folder listing paints', async () => {
+    navigation.pathname = '/files/Brand%20assets/Logos';
+    searchParams = new URLSearchParams('highlight=f-logo');
+    respondWith({ files: [LOGO_FILE], byIds: [LOGO_FILE] });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('highlight=f-logo'));
+    expect(lastFilesQuery()).toContain('folderId=d1a');
+
+    const tile = await waitFor(() => {
+      const el = document.querySelector('[data-file-id="f-logo"]');
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(tile.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+  });
+
+  it('ignores an unknown or foreign id and stays at the root', async () => {
+    searchParams = new URLSearchParams('highlight=someone-elses-file');
+    respondWith({ byIds: [] });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=null'));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(lastFilesQuery()).not.toContain('highlight=');
+  });
+
+  it('ignores ?highlight in picker hosts that do not own the location', async () => {
+    searchParams = new URLSearchParams('highlight=f-logo');
+    respondWith({ byIds: [LOGO_FILE] });
+
+    renderManager({ standalone: false, sidebarMode: 'drawer' });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=null'));
+    expect(mockFetch.mock.calls.some(([url]: [string]) => url.startsWith('/files/by-ids'))).toBe(false);
     expect(mockReplace).not.toHaveBeenCalled();
   });
 });

@@ -339,6 +339,8 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
           channels: { email: false, push: false, inApp: true },
         })
       );
+      // no artifact to link to on a failure
+      expect(notificationService.notify.mock.calls[0][0].link).toBeUndefined();
     });
 
     it('stores the structured envelope (kind + settingsUrl) for a provider-attributed poll failure', async () => {
@@ -421,6 +423,10 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
           message: expect.stringContaining('ready'),
           channels: { email: false, push: false, inApp: true },
         })
+      );
+      // the notification's View link opens the finished artifact itself
+      expect(notificationService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({ link: '/files?highlight=media-1' })
       );
       // URL-landed video artifact → async thumbnail generation enqueued
       expect(videoThumbnailService.enqueueGenerate).toHaveBeenCalledWith('org-1', 'media-1');

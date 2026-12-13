@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@postmill-ai/helpers/utils/custom.fetch';
 import { useDebounce } from 'use-debounce';
@@ -25,7 +25,7 @@ import { useContextMenu } from '@postmill-ai/frontend/components/ui/use-context-
 import { RenameDialog } from '@postmill-ai/frontend/components/files/rename-dialog';
 import { useMediaDirectory } from '@postmill-ai/react/helpers/use.media.directory';
 import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { EmptyState } from '@postmill-ai/frontend/components/ui/empty-state';
@@ -182,6 +182,7 @@ export const FileManager: FC<{
   const modals = useModals();
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const mediaDirectory = useMediaDirectory();
   const { openFile: openFileInDesigner, pendingFileId: designerPendingFileId } = useOpenFileInDesigner();
   const [page, setPage] = useState(0);
@@ -295,6 +296,39 @@ export const FileManager: FC<{
     }
   }, [urlSync, foldersData, urlSegments, router]);
 
+  // Agent and studio result cards only know the finished artifact's file id,
+  // so they link to `/files?highlight=<id>`. Resolve it through the existing
+  // org-scoped by-ids lookup: a foreign, deleted or unknown id comes back
+  // empty and the library stays where it was.
+  const highlightFileId = (urlSync && searchParams?.get('highlight')) || null;
+  const { data: highlightedData } = useSWR(
+    highlightFileId ? `files-highlight-${highlightFileId}` : null,
+    async () => {
+      const res = await fetch(`/files/by-ids?ids=${encodeURIComponent(highlightFileId!)}`);
+      if (!res.ok) return { results: [] };
+      return res.json();
+    }
+  );
+  const highlightedFile: FileItem | undefined = highlightedData?.results?.[0];
+  const highlightedFileFolderId = highlightedFile?.folderId ?? null;
+
+  // Open the folder that actually holds the highlighted file. The path stays
+  // the canonical location, but the highlight parameter is kept: the listing
+  // uses it to pin the file onto page 1, and a reload can still reveal it.
+  useEffect(() => {
+    if (!urlSync || !foldersData || !highlightedFile) return;
+    const segments = ancestorsOf(foldersData, highlightedFileFolderId).map(f =>
+      encodeURIComponent(f.name)
+    );
+    // A file whose folder is no longer in the tree falls back to the root.
+    const targetFolderId = segments.length ? highlightedFileFolderId : null;
+    if (targetFolderId === selectedFolderId) return;
+    router.replace(
+      `${segments.length ? `${FILES_ROUTE}/${segments.join('/')}` : FILES_ROUTE}?highlight=${encodeURIComponent(highlightedFile.id)}`,
+      { scroll: false }
+    );
+  }, [urlSync, foldersData, highlightedFile, highlightedFileFolderId, selectedFolderId, router]);
+
   const params = new URLSearchParams({ page: String(page + 1) });
   if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
   if (selectedFolderId) params.set('folderId', selectedFolderId);
@@ -303,10 +337,11 @@ export const FileManager: FC<{
   if (filterTag) params.set('tag', filterTag);
   if (sortField) params.set('sort', sortField);
   if (sortOrder) params.set('order', sortOrder);
+  if (highlightedFile) params.set('highlight', highlightedFile.id);
   params.set('limit', '24');
 
   const { data, mutate, isLoading, isValidating } = useSWR(
-    `files-${page}-${debouncedSearch}-${selectedFolderId || 'root'}-${filterType}-${filterTag}-${sortField}-${sortOrder}-${refreshKey ?? 0}`,
+    `files-${page}-${debouncedSearch}-${selectedFolderId || 'root'}-${filterType}-${filterTag}-${sortField}-${sortOrder}-${refreshKey ?? 0}-${highlightedFile?.id || ''}`,
     async () => (await fetch(`/files?${params.toString()}`)).json(),
     // Keep the previous folder's grid on screen while the next one loads —
     // blanking to a full-area spinner on every folder click made navigation
@@ -314,6 +349,35 @@ export const FileManager: FC<{
     // on the spinner.
     { keepPreviousData: true }
   );
+
+  // Select the highlighted file once the row for its own folder has painted.
+  // A render-time adjustment (the same pattern as the folder-change reset
+  // above) keeps this out of an effect: matching on `folderId` stops
+  // `keepPreviousData`'s stale rows from the previous folder from satisfying
+  // the reveal, and the record makes it a one-shot so deselecting sticks.
+  const [revealedHighlight, setRevealedHighlight] = useState<{ param: string; id: string } | null>(null);
+  const highlightedRow =
+    urlSync && highlightedFile && !isLoading && highlightedFileFolderId === selectedFolderId
+      ? (data?.results || []).find((file: FileItem) => file.id === highlightedFile.id)
+      : undefined;
+  if (highlightedRow && revealedHighlight?.param !== highlightFileId) {
+    setRevealedHighlight({ param: highlightFileId!, id: highlightedRow.id });
+    setSelectedFiles([highlightedRow]);
+  }
+
+  const highlightedResults = data?.results;
+  const scrolledHighlightRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!revealedHighlight || scrolledHighlightRef.current === revealedHighlight.id) return;
+    // Compare attributes rather than building a selector from the id — the id
+    // comes from the URL and must never reach `querySelector` as syntax.
+    const row = Array.from(document.querySelectorAll('[data-file-id]')).find(
+      el => el.getAttribute('data-file-id') === revealedHighlight.id
+    );
+    if (!row) return;
+    scrolledHighlightRef.current = revealedHighlight.id;
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [revealedHighlight, highlightedResults, viewMode]);
 
   const toggleFileSelection = useCallback((file: FileItem) => {
     setSelectedFiles(prev => {

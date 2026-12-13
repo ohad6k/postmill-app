@@ -278,6 +278,9 @@ export const FileList: FC<{
       data={files}
       leadingRows={folderRows}
       rowProps={(file: FileItem) => ({
+        // Scroll/reveal target for a `?highlight=` deep link. `DataTable`
+        // spreads these onto the `<tr>`.
+        'data-file-id': file.id,
         ...(onFileMenu
           ? {
               onContextMenu: (e: React.MouseEvent) => onFileMenu(e, file),

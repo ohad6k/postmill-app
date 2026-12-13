@@ -194,6 +194,8 @@ const FileTile: FC<{
       role="button"
       tabIndex={0}
       draggable={dragArmed}
+      data-file-id={file.id}
+      aria-pressed={isSelected}
       onDragStart={(e) => onDragStart(e, file)}
       onDragEnd={() => {
         justDragged.current = true;
