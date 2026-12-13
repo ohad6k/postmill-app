@@ -539,28 +539,59 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
   }
   const [renderJobs, setRenderJobs] = useState<RenderJob[]>([]);
   const renderJobsRef = useRef(renderJobs);
+  // Bumped when a fresh batch is enqueued so the poller starts on the new jobs
+  // immediately (a retry happens while the rendering step is already open).
+  const [pollTick, setPollTick] = useState(0);
   useEffect(() => {
     renderJobsRef.current = renderJobs;
   }, [renderJobs]);
+  // Settings the enqueued batch was started with. Coming Back and starting a
+  // render again may only skip outputs that already have an artifact while the
+  // settings are unchanged — a format/quality/scale change makes every finished
+  // render stale and must re-enqueue the whole batch.
+  const renderConfigRef = useRef('');
   const posterSourceRef = useRef(posterSource);
   useEffect(() => {
     posterSourceRef.current = posterSource;
   }, [posterSource]);
   const [isEnqueuing, setIsEnqueuing] = useState(false);
   const renderStatus = useMemo(
-    () => (renderJobs.length ? (renderJobs.every((j) => j.status === 'completed') ? 'completed' : renderJobs.some((j) => j.status === 'failed') ? 'failed' : 'rendering') : ''),
+    () => {
+      if (!renderJobs.length) return '';
+      if (renderJobs.some((j) => j.status === 'failed')) return 'failed';
+      if (renderJobs.every((j) => j.status === 'completed')) return 'completed';
+      // 'skipped' rows are outputs the video-export cap refused. A batch that
+      // only has finished + skipped rows is a partial success, not a failure:
+      // the dialog must let the user keep the artifacts and retry the gap.
+      if (renderJobs.every((j) => j.status === 'completed' || j.status === 'skipped')) {
+        return 'partial';
+      }
+      return 'rendering';
+    },
     [renderJobs]
   );
-  const renderProgress = useMemo(
-    () => (renderJobs.length ? Math.round(renderJobs.reduce((sum, j) => sum + j.progress, 0) / renderJobs.length) : 0),
-    [renderJobs]
-  );
+  const renderProgress = useMemo(() => {
+    // Rows the cap refused never progress; averaging them in would drag the
+    // bar down while the enqueued renders are still running.
+    const active = renderJobs.filter((j) => j.status !== 'skipped');
+    return active.length
+      ? Math.round(active.reduce((sum, j) => sum + j.progress, 0) / active.length)
+      : 0;
+  }, [renderJobs]);
   const renderError = useMemo(
     () => renderJobs.find((j) => j.error)?.error || '',
     [renderJobs]
   );
   const completedRenderCount = useMemo(
     () => renderJobs.filter((j) => j.status === 'completed' && j.artifactUrl).length,
+    [renderJobs]
+  );
+  const skippedRenderCount = useMemo(
+    () => renderJobs.filter((j) => j.status === 'skipped').length,
+    [renderJobs]
+  );
+  const skippedRenderReason = useMemo(
+    () => renderJobs.find((j) => j.status === 'skipped')?.error || '',
     [renderJobs]
   );
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -609,6 +640,34 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
     return [doc.outputs[state.currentOutput]];
   }, [doc.outputs, exportAll, multiOutput, store, forceAllOutputs]);
   const selectedOutputIds = JSON.stringify(selectedOutputs.map((output) => output.id));
+
+  // The render settings that change the bytes a render produces. A resume may
+  // only skip outputs that already completed while this is unchanged. Poster
+  // and folder are deliberately excluded: polling auto-selects a generated
+  // poster, and neither changes the finished video a user already has.
+  const videoConfigSignature = useMemo(
+    () =>
+      JSON.stringify({
+        outputs: selectedOutputIds,
+        formats: outputFormats,
+        videoFormat,
+        videoQuality,
+        videoBitrateKbps,
+        videoFps,
+        videoScale,
+        normalizeLoudness,
+      }),
+    [
+      selectedOutputIds,
+      outputFormats,
+      videoFormat,
+      videoQuality,
+      videoBitrateKbps,
+      videoFps,
+      videoScale,
+      normalizeLoudness,
+    ]
+  );
 
   useEffect(() => {
     if (stepRef.current === 'done') return;
@@ -980,6 +1039,19 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
     setPosterTimeMs(Math.max(0, Math.round(state.playheadMs || 0)));
   }, [store]);
 
+  const outputFormatFor = useCallback(
+    (composition: DesignerDoc['outputs'][number]): RenderJob['format'] => {
+      const chosenFormat = outputFormats[composition.id];
+      return chosenFormat === 'mp4' ||
+        chosenFormat === 'webm' ||
+        chosenFormat === 'gif' ||
+        chosenFormat === 'webp-animated'
+        ? chosenFormat
+        : videoFormat;
+    },
+    [outputFormats, videoFormat]
+  );
+
   const startVideoRender = useCallback(async (retryOutputs?: DesignerDoc['outputs']) => {
     // A retry keeps the completed renders and re-enqueues only what failed (or
     // never started) — re-rendering a completed output would charge a second
@@ -988,6 +1060,7 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
       ? renderJobsRef.current.filter((j) => j.status === 'completed')
       : [];
     if (!retryOutputs) setRenderJobs([]);
+    renderConfigRef.current = videoConfigSignature;
     setIsEnqueuing(true);
     try {
       const outputsToRender = retryOutputs ?? (exportAll || forceAllOutputs
@@ -996,14 +1069,7 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
       const jobs: RenderJob[] = [];
       for (let i = 0; i < outputsToRender.length; i++) {
         const composition = outputsToRender[i];
-        const chosenFormat = outputFormats[composition.id];
-        const outputFormat: RenderJob['format'] =
-          chosenFormat === 'mp4' ||
-          chosenFormat === 'webm' ||
-          chosenFormat === 'gif' ||
-          chosenFormat === 'webp-animated'
-            ? chosenFormat
-            : videoFormat;
+        const outputFormat = outputFormatFor(composition);
         const res = await fetch('/media/designs/render-video', {
           method: 'POST',
           body: JSON.stringify({
@@ -1023,9 +1089,52 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
             sourceDesignName: store.getState().designName.trim().slice(0, 200) || undefined,
           }),
         });
+        if (res.status === 402) {
+          // The org is at its video-export cap. LayoutContext.afterRequest has
+          // already shown the payment dialog and offered /billing; every
+          // remaining output would hit the same cap and re-open the dialog per
+          // output. Stop the batch instead, keeping the renders already
+          // enqueued in this pass so they keep polling and land in Files.
+          // Record the refused output and everything after it as skipped so
+          // the dialog reports a partial batch and offers to retry only the
+          // gap — otherwise it says "Render Complete" and a resume re-posts
+          // (and re-charges) the renders the user already has.
+          // When nothing was enqueued, stay on this step so the user can
+          // resume from Start Render after upgrading.
+          const reason = await readErrorMessage(
+            res,
+            t(
+              'designer_video_export_limit_reached',
+              'Your plan has reached its video export limit.'
+            )
+          );
+          const skipped: RenderJob[] = outputsToRender
+            .slice(i)
+            .map((skippedComposition, offset) => ({
+              // Synthetic ids must not collide with polled job ids and are
+              // never polled (status 'skipped' short-circuits the poll).
+              id: `skipped:${skippedComposition.id}`,
+              outputId: skippedComposition.id,
+              outputName:
+                skippedComposition.name ||
+                skippedComposition.formatId ||
+                `output_${i + offset + 1}`,
+              format: outputFormatFor(skippedComposition),
+              status: 'skipped',
+              progress: 0,
+              artifactUrl: null,
+              thumbnailUrl: null,
+              error: reason,
+            }));
+          if (jobs.length > 0 || keptJobs.length > 0) {
+            setRenderJobs([...keptJobs, ...jobs, ...skipped]);
+            setStep('video-rendering');
+          }
+          return;
+        }
         if (!res.ok) {
-          // Surface the server's real reason (402 billing / 400 validation /
-          // 409 { error }) instead of a bare "failed to enqueue".
+          // Surface the server's real reason (400 validation / 409 { error })
+          // instead of a bare "failed to enqueue".
           const reason = await readErrorMessage(
             res,
             t('designer_failed_to_enqueue_render_for_name', 'Failed to enqueue render for {{name}}', {
@@ -1062,24 +1171,63 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
 
       setRenderJobs([...keptJobs, ...jobs]);
       setStep('video-rendering');
+      setPollTick((tick) => tick + 1);
     } catch (err) {
       setRenderJobs([...keptJobs, { id: '', outputId: '', outputName: '', format: videoFormat, status: 'failed', progress: 0, artifactUrl: null, thumbnailUrl: null, error: (err as Error).message || t('designer_failed_to_start_render', 'Failed to start render') }]);
     } finally {
       setIsEnqueuing(false);
     }
-  }, [doc, store, exportAll, forceAllOutputs, outputFormats, videoFormat, videoQuality, videoBitrateKbps, videoFps, videoScale, normalizeLoudness, posterUrl, posterTimeMs, selectedFolderId, fetch, toaster, t]);
+  }, [doc, store, exportAll, forceAllOutputs, outputFormatFor, videoConfigSignature, videoFormat, videoQuality, videoBitrateKbps, videoFps, videoScale, normalizeLoudness, posterUrl, posterTimeMs, selectedFolderId, fetch, toaster, t]);
+
+  const candidateVideoOutputs = useCallback(
+    () =>
+      exportAll || forceAllOutputs
+        ? doc.outputs.filter((o) => 'tracks' in o)
+        : [doc.outputs[store.getState().currentOutput || 0]],
+    [doc.outputs, exportAll, forceAllOutputs, store]
+  );
 
   const retryFailedRenders = useCallback(() => {
-    const candidates = exportAll || forceAllOutputs
-      ? doc.outputs.filter((o) => 'tracks' in o)
-      : [doc.outputs[store.getState().currentOutput || 0]];
     startVideoRender(
-      candidates.filter((o) => {
+      candidateVideoOutputs().filter((o) => {
         const job = renderJobsRef.current.find((j) => j.outputId === o.id);
-        return !job || job.status === 'failed';
+        // A skipped output was refused at the export cap; it has no job yet, so
+        // it must be retried after upgrading without touching completed ones.
+        return !job || job.status === 'failed' || job.status === 'skipped';
       })
     );
-  }, [doc, store, exportAll, forceAllOutputs, startVideoRender]);
+  }, [candidateVideoOutputs, startVideoRender]);
+
+  /**
+   * Start Render on the options step. Coming Back from a partial/failed batch
+   * keeps the finished renders, so starting again only resumes the outputs that
+   * never produced an artifact — a fresh full re-render would charge another
+   * video_export credit per completed render. Changing a render setting
+   * invalidates the kept batch and starts over.
+   */
+  const startOrResumeVideoRender = useCallback(() => {
+    const jobs = renderJobsRef.current;
+    if (!jobs.length || renderConfigRef.current !== videoConfigSignature) {
+      void startVideoRender();
+      return;
+    }
+    const candidates = candidateVideoOutputs();
+    const finished = new Set(
+      jobs.filter((j) => j.status === 'completed').map((j) => j.outputId)
+    );
+    const remaining = candidates.filter((o) => !finished.has(o.id));
+    if (remaining.length === 0) {
+      // Everything already has an artifact; show the finished batch again.
+      setRenderJobs(jobs.filter((j) => j.status === 'completed'));
+      setStep('video-rendering');
+      return;
+    }
+    if (remaining.length < candidates.length) {
+      void startVideoRender(remaining);
+      return;
+    }
+    void startVideoRender();
+  }, [candidateVideoOutputs, startVideoRender, videoConfigSignature]);
 
   useEffect(() => {
     if (step !== 'video-rendering' || renderJobsRef.current.length === 0) {
@@ -1093,11 +1241,13 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
     const poll = async () => {
       try {
         const currentJobs = renderJobsRef.current;
-        const pendingJobs = currentJobs.filter((j) => j.id && j.status !== 'completed' && j.status !== 'failed');
+        const pendingJobs = currentJobs.filter((j) =>
+          j.id && j.status !== 'completed' && j.status !== 'failed' && j.status !== 'skipped'
+        );
         if (pendingJobs.length === 0) return;
         const nextJobs = await Promise.all(
           currentJobs.map(async (job) => {
-            if (job.status === 'completed' || job.status === 'failed' || !job.id) return job;
+            if (job.status === 'completed' || job.status === 'failed' || job.status === 'skipped' || !job.id) return job;
             const res = await fetch(`/media/designs/render-video/${job.id}`);
             if (!res.ok) return job;
             const data = await res.json();
@@ -1140,7 +1290,7 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
         pollRef.current = null;
       }
     };
-  }, [step, fetch, t]);
+  }, [step, fetch, t, pollTick]);
 
   // Pre-fill alt from the output's alt when exporting
   const getOutputAlt = useCallback(
@@ -2529,7 +2679,7 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
               {t('back', 'Back')}
             </button>
             <button
-              onClick={() => startVideoRender()}
+              onClick={() => startOrResumeVideoRender()}
               disabled={isEnqueuing}
               className="px-4 h-[38px] rounded-[6px] bg-green-600 text-white text-[13px] font-medium hover:bg-green-700 disabled:opacity-50 transition-all"
             >
@@ -2675,14 +2825,50 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
                 )}
               </>
             )}
+
+            {renderStatus === 'partial' && (
+              <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="11" fill="#f59e0b" stroke="none" />
+                  <path d="M12 7v6" stroke="white" strokeWidth="2" strokeLinecap="round" />
+                  <circle cx="12" cy="16.5" r="1.2" fill="white" />
+                </svg>
+                <div className="text-[14px] text-textColor font-medium">
+                  {t('designer_render_partial_title', 'Render Partially Complete')}
+                </div>
+                {skippedRenderReason && (
+                  <div className="text-[12px] text-newTextColor/60 text-center">{skippedRenderReason}</div>
+                )}
+                <div className="text-[12px] text-newTextColor/60 text-center">
+                  {t('designer_render_skipped_count', '{{skipped}} of {{total}} renders skipped', {
+                    skipped: skippedRenderCount,
+                    total: renderJobs.length,
+                  })}
+                </div>
+                {completedRenderCount > 0 && (
+                  <div className="w-full flex flex-col gap-1">
+                    {renderJobs
+                      .filter((j) => j.status === 'completed' && j.artifactUrl)
+                      .map((j) => (
+                        <a
+                          key={j.id}
+                          href={j.artifactUrl || undefined}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[12px] text-btnPrimaryAccent hover:underline truncate"
+                        >
+                          {j.outputName}
+                        </a>
+                      ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           <div className="flex justify-between gap-2 mt-2">
             <button
-              onClick={() => {
-                setStep('video-render');
-                setRenderJobs([]);
-              }}
+              onClick={() => setStep('video-render')}
               className="px-4 h-[38px] rounded-[6px] border border-studioBorder text-[13px] text-textColor hover:bg-boxHover transition-all"
             >
               {t('back', 'Back')}
@@ -2699,6 +2885,29 @@ export const ExportDialog: FC<ExportDialogProps> = ({ store, onClose, initialAct
                     ? t('designer_save_and_create_post', 'Save & Create Post')
                     : t('done', 'Done')}
               </button>
+            )}
+            {renderStatus === 'partial' && (
+              <div className="flex gap-2">
+                {completedRenderCount > 0 && (
+                  <button
+                    onClick={handleVideoDone}
+                    disabled={creatingDrafts}
+                    className="px-4 h-[38px] rounded-[6px] bg-designerAccent text-white text-[13px] font-medium hover:bg-designerAccent/80 disabled:opacity-50 transition-all"
+                  >
+                    {creatingDrafts
+                      ? t('designer_creating_drafts_ellipsis', 'Creating drafts...')
+                      : isCreatePost
+                        ? t('designer_save_and_create_post', 'Save & Create Post')
+                        : t('designer_use_completed_renders', 'Use completed renders')}
+                  </button>
+                )}
+                <button
+                  onClick={retryFailedRenders}
+                  className="px-4 h-[38px] rounded-[6px] bg-green-600 text-white text-[13px] font-medium hover:bg-green-700 transition-all"
+                >
+                  {t('designer_retry_skipped', 'Retry skipped')}
+                </button>
+              </div>
             )}
             {renderStatus === 'failed' && (
               <div className="flex gap-2">

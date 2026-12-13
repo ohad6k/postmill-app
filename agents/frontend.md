@@ -63,7 +63,13 @@ What the fetch wrapper does automatically:
   `csrf_token` cookie and sends `x-csrf-token`.
 - `afterRequest` (in `layout.context.tsx`) is the session/billing chokepoint: 401/`logout` header →
   redirect `/auth/logout`; `reload`/`onboarding` headers → redirect/reload; **402 → payment dialog**;
-  **406 → finish-trial dialog**. If it returns false the fetch never resolves — don't swallow that.
+  **406 → finish-trial dialog**. The wrapper always settles and returns the response once
+  `afterRequest` finishes; its boolean is legacy and no longer withholds the response. After a
+  402/406 dialog the caller receives the response, so check `res.ok` and reset any in-progress UI
+  (the Designer video-export loop stops the batch on 402, records the refused outputs as skipped so
+  the dialog reports a partial batch, and keeps already-enqueued renders polling — Retry re-enqueues
+  only the skipped outputs). `afterRequest` receives a clone of a failure response, so a handler may
+  read the body (the dialog message) without consuming it for the caller.
 
 Standard pattern — one SWR hook per resource, defined per-file (no barrel exports of hooks):
 
@@ -1063,7 +1069,11 @@ Layer semantics that are easy to get wrong, and that the renderers must agree on
   and `thumbnailTimestamp`; it must never replace a custom selection with the generated JPEG.
   Pre-/post-render uploads share one handler, and post-render rendered/custom changes persist
   through `/files/information` before the UI treats them as saved. Draft media carries the same
-  effective thumbnail and timestamp.
+  effective thumbnail and timestamp. A video batch that hits the export cap mid-way is a **partial**
+  batch, not a failure or a success: renders enqueued before the cap keep polling, the refused
+  outputs become `skipped` rows carrying the server reason, and the dialog offers Retry skipped —
+  Back then Start Render resumes the same way while the render settings are unchanged, so a finished
+  render is never enqueued (and charged) twice.
 
 Acceptance test for any change here: render the same document through **both** paths and diff them —
 a document with a blended group, a clipped adjustment and a layer style is the case that catches
