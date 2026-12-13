@@ -1293,6 +1293,7 @@
   "files_uploaded_to_folder": "File caricati in \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "File caricati in più cartelle",
   "files_uploaded_to_library": "File caricati nella libreria file",
+  "files_uploaded_with_failed_files": "{{destination}}; impossibile salvare {{files}}",
   "open_folder": "Apri cartella",
   "folder_name_placeholder": "Nome cartella...",
   "rename": "Rinomina",

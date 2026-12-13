@@ -1293,6 +1293,7 @@
   "files_uploaded_to_folder": "Arquivos enviados para \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "Arquivos enviados para várias pastas",
   "files_uploaded_to_library": "Arquivos enviados para a biblioteca de arquivos",
+  "files_uploaded_with_failed_files": "{{destination}}; não foi possível salvar {{files}}",
   "open_folder": "Abrir pasta",
   "folder_name_placeholder": "Nome da pasta...",
   "rename": "Renomear",

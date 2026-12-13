@@ -1290,6 +1290,7 @@
   "files_uploaded_to_folder": "ファイルを「{{folder}}」にアップロードしました",
   "files_uploaded_to_multiple_folders": "ファイルを複数のフォルダーにアップロードしました",
   "files_uploaded_to_library": "ファイルをファイルライブラリにアップロードしました",
+  "files_uploaded_with_failed_files": "{{destination}}。{{files}} を保存できませんでした",
   "open_folder": "フォルダーを開く",
   "folder_name_placeholder": "フォルダー名...",
   "rename": "名前を変更",

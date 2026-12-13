@@ -1296,6 +1296,7 @@
   "files_uploaded_to_folder": "Файлы загружены в «{{folder}}»",
   "files_uploaded_to_multiple_folders": "Файлы загружены в несколько папок",
   "files_uploaded_to_library": "Файлы загружены в библиотеку файлов",
+  "files_uploaded_with_failed_files": "{{destination}}; не удалось сохранить {{files}}",
   "open_folder": "Открыть папку",
   "folder_name_placeholder": "Название папки...",
   "rename": "Переименовать",

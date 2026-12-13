@@ -1327,6 +1327,7 @@
   "files_uploaded_to_folder": "Files uploaded to \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "Files uploaded to multiple folders",
   "files_uploaded_to_library": "Files uploaded to the File Library",
+  "files_uploaded_with_failed_files": "{{destination}}; could not save {{files}}",
   "open_folder": "Open folder",
   "folder_name_placeholder": "Folder name...",
   "rename": "Rename",

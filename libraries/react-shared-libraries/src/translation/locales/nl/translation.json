@@ -1317,6 +1317,7 @@
   "files_uploaded_to_folder": "Bestanden geüpload naar \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "Bestanden geüpload naar meerdere mappen",
   "files_uploaded_to_library": "Bestanden geüpload naar de bestandsbibliotheek",
+  "files_uploaded_with_failed_files": "{{destination}}; kon {{files}} niet opslaan",
   "open_folder": "Map openen",
   "folder_name_placeholder": "Mapnaam...",
   "rename": "Naam wijzigen",

@@ -12,6 +12,7 @@ import { FilePreviewModal } from '@postmill-ai/frontend/components/files/file-pr
 import { BulkToolbar } from '@postmill-ai/frontend/components/files/bulk-toolbar';
 import { useModals } from '@postmill-ai/frontend/components/layout/new-modal';
 import { FileUploader, type UploadedFile } from '@postmill-ai/frontend/components/files/file-uploader';
+import type { UploadFailure } from '@postmill-ai/frontend/components/files/new.uploader';
 import Spinner, { LoadingComponent } from '@postmill-ai/frontend/components/layout/loading';
 import { TrashComponent } from '@postmill-ai/frontend/components/files/trash.component';
 import clsx from 'clsx';
@@ -395,7 +396,7 @@ export const FileManager: FC<{
    * completion notice and, when it differs from the open folder, link there.
    */
   const handleUploadComplete = useCallback(
-    (files: UploadedFile[]) => {
+    (files: UploadedFile[], failures: UploadFailure[] = []) => {
       refresh();
       // Only rows that were actually filed are saved files. A refused
       // save-media response is an error envelope, not a file row, and must not
@@ -404,52 +405,79 @@ export const FileManager: FC<{
         (file): file is UploadedFile & { id: string } =>
           typeof file?.id === 'string' && file.id.length > 0
       );
-      if (!savedFiles.length) return;
+      if (!savedFiles.length) {
+        // Nothing was filed, so there is no destination to name. Keep the
+        // per-file reasons the Transloadit save returned.
+        for (const failure of failures) {
+          toaster.show(failure.message, 'warning');
+        }
+        return;
+      }
 
       const folderIds = new Set(savedFiles.map((file) => file.folderId ?? null));
-      if (folderIds.size > 1) {
-        toaster.show(
-          t('files_uploaded_to_multiple_folders', 'Files uploaded to multiple folders'),
-          'success'
-        );
-        return;
-      }
-
+      const multipleFolders = folderIds.size > 1;
       const [folderId] = [...folderIds];
       const folders = foldersDataRef.current || [];
-      const folder = folderId ? findFolder(folders, folderId) : null;
-      const folderName = folder?.name ?? (folderId ? null : t('all_files', 'All Files'));
+      const folder = !multipleFolders && folderId ? findFolder(folders, folderId) : null;
+      const folderName =
+        !multipleFolders
+          ? folder?.name ?? (folderId ? null : t('all_files', 'All Files'))
+          : null;
 
-      if (!folderName) {
+      const destination = multipleFolders
+        ? t('files_uploaded_to_multiple_folders', 'Files uploaded to multiple folders')
+        : folderName
+          ? t('files_uploaded_to_folder', 'Files uploaded to "{{folder}}"', {
+              folder: folderName,
+              // The folder name is user content rendered as toast text, not markup.
+              // i18next's default escaping would show apostrophes / ampersands as
+              // HTML entities ("John&#39;s &amp; Co").
+              interpolation: { escapeValue: false },
+            })
+          : t('files_uploaded_to_library', 'Files uploaded to the File Library');
+
+      // A batch that spans folders has no single destination to open.
+      const movedAway =
+        !multipleFolders && folderId !== selectedFolderIdRef.current;
+      const path =
+        !multipleFolders && folderId
+          ? ancestorsOf(folders, folderId).map((f) => encodeURIComponent(f.name))
+          : [];
+      const href = multipleFolders
+        ? undefined
+        : folderId
+          ? path.length
+            ? `${FILES_ROUTE}/${path.join('/')}`
+            : undefined
+          : FILES_ROUTE;
+      const actionLabel = movedAway ? t('open_folder', 'Open folder') : undefined;
+
+      if (failures.length) {
+        // A partly refused batch needs both halves of the outcome in one
+        // message: a success toast would otherwise overwrite the uploader's
+        // warning in the single-message toaster and hide the refused files.
+        const failedNames = failures
+          .map((failure) => failure.name)
+          .filter(Boolean)
+          .join(', ');
         toaster.show(
-          t('files_uploaded_to_library', 'Files uploaded to the File Library'),
-          'success'
+          t(
+            'files_uploaded_with_failed_files',
+            '{{destination}}; could not save {{files}}',
+            {
+              destination,
+              files: failedNames || t('file', 'File'),
+              interpolation: { escapeValue: false },
+            }
+          ),
+          'warning',
+          movedAway ? href : undefined,
+          actionLabel
         );
         return;
       }
 
-      const movedAway = folderId !== selectedFolderIdRef.current;
-      const path = folderId
-        ? ancestorsOf(folders, folderId).map((f) => encodeURIComponent(f.name))
-        : [];
-      const href = folderId
-        ? path.length
-          ? `${FILES_ROUTE}/${path.join('/')}`
-          : undefined
-        : FILES_ROUTE;
-
-      toaster.show(
-        t('files_uploaded_to_folder', 'Files uploaded to "{{folder}}"', {
-          folder: folderName,
-          // The folder name is user content rendered as toast text, not markup.
-          // i18next's default escaping would show apostrophes / ampersands as
-          // HTML entities ("John&#39;s &amp; Co").
-          interpolation: { escapeValue: false },
-        }),
-        'success',
-        movedAway ? href : undefined,
-        movedAway ? t('open_folder', 'Open folder') : undefined
-      );
+      toaster.show(destination, 'success', movedAway ? href : undefined, actionLabel);
     },
     [refresh, t, toaster]
   );

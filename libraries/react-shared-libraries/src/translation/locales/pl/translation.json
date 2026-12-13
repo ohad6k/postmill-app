@@ -1325,6 +1325,7 @@
   "files_uploaded_to_folder": "Przesłano pliki do „{{folder}}”",
   "files_uploaded_to_multiple_folders": "Przesłano pliki do wielu folderów",
   "files_uploaded_to_library": "Przesłano pliki do biblioteki plików",
+  "files_uploaded_with_failed_files": "{{destination}}; nie udało się zapisać {{files}}",
   "open_folder": "Otwórz folder",
   "folder_name_placeholder": "Nazwa folderu...",
   "rename": "Zmień nazwę",

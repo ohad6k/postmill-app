@@ -1290,6 +1290,7 @@
   "files_uploaded_to_folder": "Dateien nach \"{{folder}}\" hochgeladen",
   "files_uploaded_to_multiple_folders": "Dateien in mehrere Ordner hochgeladen",
   "files_uploaded_to_library": "Dateien in die Dateibibliothek hochgeladen",
+  "files_uploaded_with_failed_files": "{{destination}}; {{files}} konnten nicht gespeichert werden",
   "open_folder": "Ordner öffnen",
   "folder_name_placeholder": "Ordnername ...",
   "rename": "Umbenennen",

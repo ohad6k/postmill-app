@@ -1293,6 +1293,7 @@
   "files_uploaded_to_folder": "Fichiers importés dans « {{folder}} »",
   "files_uploaded_to_multiple_folders": "Fichiers importés dans plusieurs dossiers",
   "files_uploaded_to_library": "Fichiers importés dans la bibliothèque de fichiers",
+  "files_uploaded_with_failed_files": "{{destination}} ; impossible d'enregistrer {{files}}",
   "open_folder": "Ouvrir le dossier",
   "folder_name_placeholder": "Nom du dossier...",
   "rename": "Renommer",

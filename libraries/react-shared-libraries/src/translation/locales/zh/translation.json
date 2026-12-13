@@ -1290,6 +1290,7 @@
   "files_uploaded_to_folder": "文件已上传至“{{folder}}”",
   "files_uploaded_to_multiple_folders": "文件已上传至多个文件夹",
   "files_uploaded_to_library": "文件已上传至文件库",
+  "files_uploaded_with_failed_files": "{{destination}}；无法保存 {{files}}",
   "open_folder": "打开文件夹",
   "folder_name_placeholder": "文件夹名称...",
   "rename": "重命名",

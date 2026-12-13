@@ -1290,6 +1290,7 @@
   "files_uploaded_to_folder": "Đã tải tệp lên \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "Đã tải tệp lên nhiều thư mục",
   "files_uploaded_to_library": "Đã tải tệp lên Thư viện tệp",
+  "files_uploaded_with_failed_files": "{{destination}}; không thể lưu {{files}}",
   "open_folder": "Mở thư mục",
   "folder_name_placeholder": "Tên thư mục...",
   "rename": "Đổi tên",

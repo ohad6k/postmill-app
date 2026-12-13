@@ -186,9 +186,17 @@ export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   }
 }
 
+export type UploadFailure = { name: string; message: string };
+
 export function useUppyUploader(props: {
   /** Saved file rows for the completed batch (local upload or Transloadit). */
   onUploadSuccess: (result: any[]) => void;
+  /**
+   * Transloadit completion with the saved rows and the files the server
+   * refused. When set, the host owns failure messaging so it can combine the
+   * destination and the refused files in one notice instead of racing toasts.
+   */
+  onUploadFinished?: (savedFiles: any[], failures: UploadFailure[]) => void;
   onFileUploadSuccess?: (savedFile: any, file?: UploadFile) => void;
   onFileUploadError?: (file: UploadFile, message: string) => void;
   onStart: () => void;
@@ -200,6 +208,7 @@ export function useUppyUploader(props: {
 }) {
   const {
     onUploadSuccess,
+    onUploadFinished,
     onFileUploadSuccess,
     onFileUploadError,
     allowedFileTypes,
@@ -225,6 +234,7 @@ export function useUppyUploader(props: {
   const folderIdRef = useRef(folderId);
   const callbacksRef = useRef({
     onUploadSuccess,
+    onUploadFinished,
     onFileUploadSuccess,
     onFileUploadError,
     onStart,
@@ -244,6 +254,7 @@ export function useUppyUploader(props: {
   folderIdRef.current = folderId;
   callbacksRef.current = {
     onUploadSuccess,
+    onUploadFinished,
     onFileUploadSuccess,
     onFileUploadError,
     onStart,
@@ -463,7 +474,7 @@ export function useUppyUploader(props: {
                     { fileName: name }
                   )
                 );
-                return { order, error: message };
+                return { order, name, error: message };
               }
               return { order, file: await res.json() };
             })
@@ -475,11 +486,14 @@ export function useUppyUploader(props: {
         setLockedRef.current(false);
         fileOrderIndex = 0;
         const failed = outcomes.filter(
-          (outcome): outcome is { order: number; error: string } =>
+          (outcome): outcome is { order: number; name: string; error: string } =>
             'error' in outcome
         );
-        for (const { error } of failed) {
-          toastRef.current.show(error, 'warning');
+        const canCombineNotice = Boolean(callbacksRef.current.onUploadFinished);
+        if (!canCombineNotice) {
+          for (const { error } of failed) {
+            toastRef.current.show(error, 'warning');
+          }
         }
         const savedFiles = outcomes
           .filter(
@@ -490,7 +504,12 @@ export function useUppyUploader(props: {
         for (const savedFile of savedFiles) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        if (savedFiles.length > 0) {
+        if (canCombineNotice) {
+          callbacksRef.current.onUploadFinished?.(
+            savedFiles,
+            failed.map(({ name, error }) => ({ name, message: error }))
+          );
+        } else if (savedFiles.length > 0) {
           callbacksRef.current.onUploadSuccess(savedFiles);
         }
         return;

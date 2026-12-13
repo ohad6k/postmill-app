@@ -1290,6 +1290,7 @@
   "files_uploaded_to_folder": "\"{{folder}}\"에 파일을 업로드했습니다",
   "files_uploaded_to_multiple_folders": "여러 폴더에 파일을 업로드했습니다",
   "files_uploaded_to_library": "파일을 파일 라이브러리에 업로드했습니다",
+  "files_uploaded_with_failed_files": "{{destination}}; {{files}}을(를) 저장하지 못했습니다",
   "open_folder": "폴더 열기",
   "folder_name_placeholder": "폴더 이름...",
   "rename": "이름 변경",

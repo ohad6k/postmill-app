@@ -1293,6 +1293,7 @@
   "files_uploaded_to_folder": "Archivos subidos a \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "Archivos subidos a varias carpetas",
   "files_uploaded_to_library": "Archivos subidos a la biblioteca de archivos",
+  "files_uploaded_with_failed_files": "{{destination}}; no se pudieron guardar {{files}}",
   "open_folder": "Abrir carpeta",
   "folder_name_placeholder": "Nombre de la carpeta...",
   "rename": "Cambiar nombre",

@@ -1302,6 +1302,7 @@
   "files_uploaded_to_folder": "تم رفع الملفات إلى \"{{folder}}\"",
   "files_uploaded_to_multiple_folders": "تم رفع الملفات إلى عدة مجلدات",
   "files_uploaded_to_library": "تم رفع الملفات إلى مكتبة الملفات",
+  "files_uploaded_with_failed_files": "{{destination}}؛ تعذّر حفظ {{files}}",
   "open_folder": "فتح المجلد",
   "folder_name_placeholder": "اسم المجلد...",
   "rename": "إعادة تسمية",

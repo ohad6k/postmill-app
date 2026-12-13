@@ -139,6 +139,7 @@ const requestNamed = (name: string, occurrence = 0) =>
 
 const setup = (props: Record<string, unknown> = {}) => {
   const onUploadSuccess = vi.fn();
+  const onUploadFinished = vi.fn();
   const onFileUploadSuccess = vi.fn();
   const onFileUploadError = vi.fn();
   const onStart = vi.fn();
@@ -148,6 +149,7 @@ const setup = (props: Record<string, unknown> = {}) => {
       useUppyUploader({
         allowedFileTypes: Array.from(UPLOAD_ALLOWED_MIME_TYPES).join(','),
         onUploadSuccess,
+        onUploadFinished,
         onFileUploadSuccess,
         onFileUploadError,
         onStart,
@@ -160,6 +162,7 @@ const setup = (props: Record<string, unknown> = {}) => {
     uppy: view.result.current,
     rerender: view.rerender,
     onUploadSuccess,
+    onUploadFinished,
     onFileUploadSuccess,
     onFileUploadError,
     onStart,
@@ -411,7 +414,7 @@ describe('useUppyUploader', () => {
 
   it('does not announce a refused Transloadit save as a completed upload', async () => {
     mockVariables.transloadit = ['key', 'template'];
-    const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+    const { uppy, onUploadSuccess, onUploadFinished, onFileUploadSuccess } = setup();
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/files/limits'));
     mockFetch.mockImplementation((url: string) =>
       url === '/files/save-media'
@@ -425,14 +428,20 @@ describe('useUppyUploader', () => {
 
     completeTransloadit(uppy, [{ name: 'refused.png', order: 0 }]);
 
-    await waitFor(() => expect(mockToast).toHaveBeenCalledWith('Payment required', 'warning'));
+    await waitFor(() =>
+      expect(onUploadFinished).toHaveBeenCalledWith(
+        [],
+        [{ name: 'refused.png', message: 'Payment required' }]
+      )
+    );
+    expect(mockToast).not.toHaveBeenCalled();
     expect(onUploadSuccess).not.toHaveBeenCalled();
     expect(onFileUploadSuccess).not.toHaveBeenCalled();
   });
 
   it('only completes the Transloadit files that were actually saved', async () => {
     mockVariables.transloadit = ['key', 'template'];
-    const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+    const { uppy, onUploadSuccess, onUploadFinished, onFileUploadSuccess } = setup();
     await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/files/limits'));
     mockFetch.mockImplementation((url: string, options?: { body?: string }) => {
       if (url !== '/files/save-media') {
@@ -456,14 +465,40 @@ describe('useUppyUploader', () => {
       { name: 'kept.png', order: 1 },
     ]);
 
-    await waitFor(() => expect(onUploadSuccess).toHaveBeenCalledTimes(1));
-    expect(onUploadSuccess).toHaveBeenCalledWith([
-      expect.objectContaining({ id: 'saved-1', name: 'kept.png' }),
-    ]);
+    await waitFor(() => expect(onUploadFinished).toHaveBeenCalledTimes(1));
+    expect(onUploadFinished).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'saved-1', name: 'kept.png' })],
+      [{ name: 'refused.png', message: 'Storage unavailable' }]
+    );
+    expect(onUploadSuccess).not.toHaveBeenCalled();
     expect(onFileUploadSuccess).toHaveBeenCalledTimes(1);
     expect(onFileUploadSuccess).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'saved-1', name: 'kept.png' })
     );
-    expect(mockToast).toHaveBeenCalledWith('Storage unavailable', 'warning');
+    // The host owns failure messaging when it takes the combined completion.
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a warning toast when no combined completion handler is supplied', async () => {
+    mockVariables.transloadit = ['key', 'template'];
+    const { uppy, onUploadSuccess, onUploadFinished } = setup({
+      onUploadFinished: undefined,
+    });
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/files/limits'));
+    mockFetch.mockImplementation((url: string) =>
+      url === '/files/save-media'
+        ? Promise.resolve({
+            ok: false,
+            status: 402,
+            json: async () => ({ statusCode: 402, message: 'Payment required' }),
+          })
+        : Promise.resolve({ ok: true, json: async () => limits })
+    );
+
+    completeTransloadit(uppy, [{ name: 'refused.png', order: 0 }]);
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith('Payment required', 'warning'));
+    expect(onUploadFinished).not.toHaveBeenCalled();
+    expect(onUploadSuccess).not.toHaveBeenCalled();
   });
 });

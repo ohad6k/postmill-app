@@ -301,6 +301,14 @@ describe('FileManager upload completion notice', () => {
     act(() => uploaderProps[mount].onUploadComplete(files));
   };
 
+  const completeUploadWithFailures = (
+    files: { id?: string; folderId: string | null }[],
+    failures: { name: string; message: string }[],
+    mount: 'header' | 'empty' = 'header'
+  ) => {
+    act(() => uploaderProps[mount].onUploadComplete(files, failures));
+  };
+
   const openBrandAssetsThenRoot = async () => {
     renderManager();
     await waitFor(() => expect(screen.getByLabelText('Open folder Brand assets')).toBeTruthy());
@@ -411,7 +419,9 @@ describe('FileManager upload completion notice', () => {
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
         'Files uploaded to multiple folders',
-        'success'
+        'success',
+        undefined,
+        undefined
       )
     );
   });
@@ -427,6 +437,64 @@ describe('FileManager upload completion notice', () => {
     );
 
     expect(toasterShow).not.toHaveBeenCalled();
+  });
+
+  it('names the destination and the refused files in one warning for a partial batch', async () => {
+    // Start in Brand assets, navigate back to All Files, then let the batch
+    // finish with one saved file and one refused by the server.
+    await openBrandAssetsThenRoot();
+    completeUploadWithFailures(
+      [{ id: 'f1', folderId: 'd1' }],
+      [{ name: 'refused.png', message: 'Payment required' }]
+    );
+
+    await waitFor(() =>
+      expect(toasterShow).toHaveBeenCalledWith(
+        'Files uploaded to "Brand assets"; could not save refused.png',
+        'warning',
+        '/files/Brand%20assets',
+        'Open folder'
+      )
+    );
+    // The combined warning replaces the separate success toast, so the refusal
+    // cannot be erased from the single-message toaster.
+    expect(toasterShow).toHaveBeenCalledTimes(1);
+  });
+
+  it('combines the multi-folder destination with the refused files', async () => {
+    renderManager();
+    await waitFor(() => expect(screen.getByLabelText('Open folder Brand assets')).toBeTruthy());
+
+    completeUploadWithFailures(
+      [
+        { id: 'f1', folderId: 'd1' },
+        { id: 'f2', folderId: null },
+      ],
+      [{ name: 'refused.png', message: 'Payment required' }]
+    );
+
+    await waitFor(() =>
+      expect(toasterShow).toHaveBeenCalledWith(
+        'Files uploaded to multiple folders; could not save refused.png',
+        'warning',
+        undefined,
+        undefined
+      )
+    );
+  });
+
+  it('keeps the per-file reason when nothing was saved', async () => {
+    renderManager();
+    await waitFor(() => expect(screen.getByLabelText('Open folder Brand assets')).toBeTruthy());
+
+    completeUploadWithFailures(
+      [],
+      [{ name: 'refused.png', message: 'Payment required' }]
+    );
+
+    await waitFor(() =>
+      expect(toasterShow).toHaveBeenCalledWith('Payment required', 'warning')
+    );
   });
 
   it('names the destination when the empty-state uploader finishes after a folder switch', async () => {
