@@ -9,6 +9,7 @@ import { useModals } from '@postmill-ai/frontend/components/layout/new-modal';
 import { Button } from '@postmill-ai/react/form/button';
 import { deleteDialog } from '@postmill-ai/react/helpers/delete.dialog';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 import dayjs from 'dayjs';
 import { CreateEditCampaignModal } from '@postmill-ai/frontend/components/campaigns/index/create-edit-campaign.modal';
 import { CopyCampaignModal } from '@postmill-ai/frontend/components/campaigns/index/copy-campaign.modal';
@@ -155,7 +156,19 @@ export const CampaignsPage: FC = () => {
   const remove = useCallback(async (id: string) => {
     if (!canDelete) return;
     if (await deleteDialog(t('are_you_sure_delete_campaign', 'Are you sure you want to delete this campaign?'))) {
-      await fetch(`/campaigns/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/campaigns/${id}`, { method: 'DELETE' });
+      // useFetch resolves a handled refusal (billing 402, 403, 429) as a non-OK
+      // Response instead of throwing, so the delete success path discarded a
+      // refused write. A 429 already gets the shared localized notice.
+      if (!res.ok) {
+        if (res.status !== 429) {
+          toast.show(
+            await readErrorMessage(res, t('failed_to_delete_campaign', 'Failed to delete campaign')),
+            'warning'
+          );
+        }
+        return;
+      }
       toast.show(t('campaign_deleted', 'Campaign deleted'), 'success');
       swrMutate('/campaigns');
     }

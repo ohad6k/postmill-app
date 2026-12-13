@@ -21,6 +21,7 @@ import { DataTable, StatusPill, AvatarCell } from '@postmill-ai/frontend/compone
 import { useRoles, RoleItem } from '@postmill-ai/frontend/components/settings/roles/hooks/use-roles';
 import { usePermissions } from '@postmill-ai/frontend/components/layout/use-permissions';
 import { ManageRolesModal } from '@postmill-ai/frontend/components/settings/roles/manage-roles.modal';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 
 const PAGE_SIZE = 25;
 
@@ -70,7 +71,7 @@ const CreateUserForm = ({ onDone }: { onDone: () => void }) => {
   );
 };
 
-const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
+export const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
   const fetch = useFetch();
   const toast = useToaster();
   const t = useT();
@@ -79,14 +80,28 @@ const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
   const form = useForm({ values: { email: '', roleId: '', sendEmail: true }, resolver, mode: 'onChange' });
 
   const submit = useCallback(async (values: { email: string; roleId: string; sendEmail: boolean }) => {
-    const { url } = await (await fetch('/settings/team', {
+    const res = await fetch('/settings/team', {
       method: 'POST',
       body: JSON.stringify({
         email: values.email,
         sendEmail: values.sendEmail,
         ...(values.roleId ? { roleId: values.roleId } : {}),
       }),
-    })).json();
+    });
+    // useFetch resolves a handled refusal (billing 402, 403, 429) as a non-OK
+    // Response instead of throwing. Parsing that envelope as `{ url }` toasted
+    // "Invitation link sent" (or copied `undefined`) for an invite the server
+    // never created. A 429 already gets the shared localized notice.
+    if (!res.ok) {
+      if (res.status !== 429) {
+        toast.show(
+          await readErrorMessage(res, t('failed_to_invite_member', 'Failed to send invitation')),
+          'warning'
+        );
+      }
+      return;
+    }
+    const { url } = await res.json();
     if (values.sendEmail) {
       toast.show(t('invitation_link_sent', 'Invitation link sent'), 'success');
     } else {

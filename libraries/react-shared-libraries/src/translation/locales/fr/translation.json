@@ -8463,5 +8463,10 @@
   "remote_delete_partial_explanation": "Les suppressions réussies sur les plateformes sont irréversibles. La publication reste dans Postmill pour vous permettre de réessayer les canaux en échec.",
   "remote_delete_confirmation_one": "Supprimer définitivement {{count}} publication publiée de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
   "remote_delete_confirmation_many": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
-  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible."
+  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
+  "failed_to_save_webhook": "Impossible d'enregistrer le webhook",
+  "failed_to_invite_member": "Impossible d'envoyer l'invitation",
+  "failed_to_delete_campaign": "Impossible de supprimer la campagne",
+  "failed_to_save_autopost": "Impossible d'enregistrer la règle de publication automatique",
+  "failed_to_connect_channel": "Impossible de connecter le canal"
 }

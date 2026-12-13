@@ -8457,5 +8457,10 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Successful platform deletions cannot be undone. The post remains in Postmill so you can retry the failed channels.",
   "remote_delete_confirmation_one": "Permanently delete {{count}} published release from Postmill and every supported platform. This cannot be undone.",
-  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone."
+  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone.",
+  "failed_to_save_webhook": "Failed to save webhook",
+  "failed_to_invite_member": "Failed to send invitation",
+  "failed_to_delete_campaign": "Failed to delete campaign",
+  "failed_to_save_autopost": "Failed to save autopost rule",
+  "failed_to_connect_channel": "Failed to connect channel"
 }

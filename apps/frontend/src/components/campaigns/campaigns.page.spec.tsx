@@ -2,6 +2,10 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+const mockFetch = vi.fn();
+const mockToast = vi.fn();
+const mockMutate = vi.fn();
+const mockDeleteDialog = vi.fn();
 const mockOpenModal = vi.fn();
 const mockReplace = vi.fn();
 const mockCampaignCard = vi.fn();
@@ -17,14 +21,16 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
   useSearchParams: () => searchParams,
 }));
-vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({ useFetch: () => vi.fn() }));
+vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({ useFetch: () => mockFetch }));
 vi.mock('@postmill-ai/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal: mockOpenModal, closeAll: vi.fn() }),
 }));
 vi.mock('@postmill-ai/react/toaster/toaster', () => ({
-  useToaster: () => ({ show: vi.fn() }),
+  useToaster: () => ({ show: mockToast }),
 }));
-vi.mock('@postmill-ai/react/helpers/delete.dialog', () => ({ deleteDialog: vi.fn() }));
+vi.mock('@postmill-ai/react/helpers/delete.dialog', () => ({
+  deleteDialog: (...args: unknown[]) => mockDeleteDialog(...args),
+}));
 vi.mock('@postmill-ai/frontend/components/layout/use-permissions', () => ({
   usePermissions: () => ({
     isResolved: true,
@@ -33,7 +39,7 @@ vi.mock('@postmill-ai/frontend/components/layout/use-permissions', () => ({
 }));
 vi.mock('swr', () => ({
   default: () => ({ data: campaigns, error: undefined, isLoading: false }),
-  mutate: vi.fn(),
+  mutate: (...args: unknown[]) => mockMutate(...args),
 }));
 vi.mock('@postmill-ai/frontend/components/campaigns/index/campaign-filter-bar', () => ({
   CampaignFilterBar: () => <div data-testid="campaign-filters" />,
@@ -48,7 +54,11 @@ vi.mock('@postmill-ai/frontend/components/campaigns/index/copy-campaign.modal', 
 vi.mock('@postmill-ai/frontend/components/campaigns/index/campaign-card', () => ({
   CampaignCard: (props: any) => {
     mockCampaignCard(props);
-    return <div data-testid="campaign-card" />;
+    return (
+      <div>
+        <button onClick={props.onDelete}>Delete {props.campaign.name}</button>
+      </div>
+    );
   },
 }));
 
@@ -63,8 +73,17 @@ const campaign = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
+const response = (status: number, body: unknown = {}) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: vi.fn(async () => body),
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mockFetch.mockReset();
+  mockDeleteDialog.mockReset();
+  mockDeleteDialog.mockResolvedValue(true);
   searchParams = new URLSearchParams();
   campaigns = [];
   permissions = {
@@ -136,5 +155,51 @@ describe('CampaignsPage new query', () => {
     view.rerender(<CampaignsPage />);
 
     await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('CampaignsPage — refused delete', () => {
+  it('keeps the campaign and shows the server refusal instead of claiming success', async () => {
+    campaigns = [campaign];
+    mockFetch.mockResolvedValue(
+      response(403, { message: 'Your role cannot delete campaigns' })
+    );
+    render(<CampaignsPage />);
+
+    fireEvent.click(screen.getByText('Delete Launch'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(
+        'Your role cannot delete campaigns',
+        'warning'
+      )
+    );
+    expect(mockToast).not.toHaveBeenCalledWith('Campaign deleted', 'success');
+    expect(mockMutate).not.toHaveBeenCalledWith('/campaigns');
+  });
+
+  it('does not duplicate the shared rate-limit notice on a 429', async () => {
+    campaigns = [campaign];
+    mockFetch.mockResolvedValue(response(429, { message: 'Too many requests' }));
+    render(<CampaignsPage />);
+
+    fireEvent.click(screen.getByText('Delete Launch'));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(mockToast).not.toHaveBeenCalled();
+    expect(mockMutate).not.toHaveBeenCalledWith('/campaigns');
+  });
+
+  it('reports deleted and refreshes only after the server accepts the delete', async () => {
+    campaigns = [campaign];
+    mockFetch.mockResolvedValue(response(204));
+    render(<CampaignsPage />);
+
+    fireEvent.click(screen.getByText('Delete Launch'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Campaign deleted', 'success')
+    );
+    expect(mockMutate).toHaveBeenCalledWith('/campaigns');
   });
 });
