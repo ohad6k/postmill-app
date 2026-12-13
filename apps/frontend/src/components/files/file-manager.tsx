@@ -305,15 +305,23 @@ export const FileManager: FC<{
   }, [urlSync, foldersData, urlSegments, router]);
 
   // A `?folderId=` link is accepted for callers that only know the id, then
-  // replaced by the equivalent path — or by the root when the folder is gone —
-  // so the address bar always ends up in the single canonical form.
+  // replaced by the equivalent path — or by the root when the folder is gone.
+  // Duplicate sibling names make the path ambiguous, so that case keeps the id
+  // in the address bar instead.
   useEffect(() => {
     if (!urlSync || !foldersData || urlSegments.length || !queryFolderId) return;
-    const segments = ancestorsOf(foldersData, queryFolderId).map(f =>
-      encodeURIComponent(f.name)
-    );
+    if (!findFolder(foldersData, queryFolderId)) {
+      router.replace(FILES_ROUTE, { scroll: false });
+      return;
+    }
+    const names = ancestorsOf(foldersData, queryFolderId).map(f => f.name);
+    // Sibling names are not unique, so the path form can name a different
+    // folder with the same trail. Only canonicalize when the path resolves
+    // back to the folder this link named; otherwise the id query stays in the
+    // address bar so the intended folder keeps showing.
+    if (resolveFolderPath(foldersData, names) !== queryFolderId) return;
     router.replace(
-      segments.length ? `${FILES_ROUTE}/${segments.join('/')}` : FILES_ROUTE,
+      `${FILES_ROUTE}/${names.map(encodeURIComponent).join('/')}`,
       { scroll: false }
     );
   }, [urlSync, foldersData, urlSegments, queryFolderId, router]);

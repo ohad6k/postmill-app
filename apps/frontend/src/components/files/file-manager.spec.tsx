@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 
 const mockFetch = vi.fn();
@@ -62,6 +62,21 @@ const FOLDERS = [
       { id: 'd1a', name: 'Logos', color: null, parentId: 'd1', children: [], _count: { files: 2, children: 0 } },
     ],
     _count: { files: 5, children: 1 },
+  },
+];
+
+// Sibling names are not enforced unique, so a path of names can be ambiguous.
+const SAME_NAMED_SIBLINGS = [
+  {
+    id: 'dup-parent',
+    name: 'Campaigns',
+    color: null,
+    parentId: null,
+    children: [
+      { id: 'dup-a', name: 'Launch', color: null, parentId: 'dup-parent', children: [], _count: { files: 1, children: 0 } },
+      { id: 'dup-b', name: 'Launch', color: null, parentId: 'dup-parent', children: [], _count: { files: 2, children: 0 } },
+    ],
+    _count: { files: 0, children: 2 },
   },
 ];
 
@@ -400,6 +415,24 @@ describe('FileManager URL sync', () => {
     );
     const trail = await screen.findByLabelText('Folder path');
     expect(trail.textContent).toContain('Logos');
+  });
+
+  it('keeps a ?folderId link the path cannot identify (duplicate sibling names)', async () => {
+    // `/files/Campaigns/Launch` always resolves to the first Launch, so
+    // canonicalizing an id link to the second one would swap folders behind
+    // the user's back. The id query has to stay.
+    respondWith({ folders: SAME_NAMED_SIBLINGS });
+    searchParams = new URLSearchParams('folderId=dup-b');
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=dup-b'));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Folder path').textContent).toContain('Launch')
+    );
+    // Let the canonicalization effect settle before asserting it stood down.
+    await act(async () => {});
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(lastFilesQuery()).toContain('folderId=dup-b');
   });
 
   it('shows the root for a ?folderId that no longer exists', async () => {
