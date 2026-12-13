@@ -830,14 +830,29 @@ export class AiMediaService {
       throw new Error('Storage/file services are not available');
     }
     const buffer = await this.textToSpeech(text, options);
+    const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer, 'base64');
     const adapter = await this._storageService.getLocalAdapterForOrg(options.orgId, true);
+    // Check the hosted quota against the real byte count BEFORE writing. The
+    // file save below checks again with the same bytes; passing them also lets
+    // the row carry a size for cloud URLs, which cannot be stat()-ed.
+    await this._storageService.assertWithinQuota(options.orgId, bytes.length);
     const fileName = `voiceover-${Date.now()}.mp3`;
-    const path = await adapter.writeBuffer(
-      Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer, 'base64'),
-      'audio/mpeg',
-    );
-    const saved = await this._fileService.saveFile(options.orgId, fileName, path, fileName);
-    return { id: saved.id, path: saved.path, name: saved.name };
+    const path = await adapter.writeBuffer(bytes, 'audio/mpeg');
+    try {
+      const saved = await this._fileService.saveFile(
+        options.orgId,
+        fileName,
+        path,
+        fileName,
+        undefined,
+        bytes.length,
+      );
+      return { id: saved.id, path: saved.path, name: saved.name };
+    } catch (err) {
+      // The object is already written; a failed row save must not leave it orphaned.
+      await adapter.removeFile(path).catch(() => undefined);
+      throw err;
+    }
   }
 
   private async _safeGetEnabledProviders(orgId: string) {
