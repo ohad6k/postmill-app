@@ -821,28 +821,35 @@ export class StorageService {
   }
 
   /**
-   * Return the set of public URL prefixes that storage objects for this org may
-   * have. Used by /files/save-media and /files/bulk/save to validate that a
-   * client-supplied path actually belongs to the org's storage.
+   * The org's storage public URL prefixes paired with the config that owns
+   * each one (`null` = the operator-selected platform base).
    */
-  async getOrgStoragePublicPrefixes(orgId: string): Promise<string[]> {
-    const prefixes: string[] = [];
+  async #getOrgStoragePathTargets(
+    orgId: string
+  ): Promise<Array<{ prefix: string; configId: string | null }>> {
+    const targets: Array<{ prefix: string; configId: string | null }> = [];
     const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
     if (frontendUrl) {
-      prefixes.push(`${frontendUrl}/uploads/`);
+      targets.push({ prefix: `${frontendUrl}/uploads/`, configId: null });
     }
 
     const platform = getPlatformStorageConfig();
     if (platform.provider === 's3') {
-      prefixes.push(`${platform.publicUrl}/`);
+      targets.push({ prefix: `${platform.publicUrl}/`, configId: null });
     } else if (process.env.S3_PUBLIC_URL) {
-      prefixes.push(`${process.env.S3_PUBLIC_URL.replace(/\/+$/, '')}/`);
+      targets.push({
+        prefix: `${process.env.S3_PUBLIC_URL.replace(/\/+$/, '')}/`,
+        configId: null,
+      });
     }
 
     const configs = await this._storageRepository.findByOrg(orgId);
     for (const config of configs) {
       if (config.publicUrl) {
-        prefixes.push(config.publicUrl.replace(/\/$/, '') + '/');
+        targets.push({
+          prefix: config.publicUrl.replace(/\/$/, '') + '/',
+          configId: config.id,
+        });
       } else if (
         config.bucket &&
         config.region &&
@@ -852,13 +859,63 @@ export class StorageService {
         // Default S3 virtual-hosted URL when no custom publicUrl/CDN is set.
         // Only do this for true S3-compatible provider types; R2/Wasabi/B2/etc.
         // have their own endpoint shapes and should rely on publicUrl.
-        prefixes.push(
-          `https://${config.bucket}.s3.${config.region}.amazonaws.com/`
-        );
+        targets.push({
+          prefix: `https://${config.bucket}.s3.${config.region}.amazonaws.com/`,
+          configId: config.id,
+        });
       }
     }
 
-    return [...new Set(prefixes)];
+    return targets;
+  }
+
+  /**
+   * Return the set of public URL prefixes that storage objects for this org may
+   * have. Path ownership for save-media is resolved by `resolveAdapterForPath`,
+   * which uses the same target list but also knows the owning config.
+   */
+  async getOrgStoragePublicPrefixes(orgId: string): Promise<string[]> {
+    const targets = await this.#getOrgStoragePathTargets(orgId);
+    return [...new Set(targets.map((target) => target.prefix))];
+  }
+
+  /**
+   * Resolve the adapter that owns a client-supplied storage public path.
+   *
+   * Unlike `resolveAdapterForFolder`, this is driven by where the object
+   * actually lives. An S3-family adapter reduces a URL to its object key and
+   * reads its own bucket, so reading an export through the destination
+   * folder's adapter fails when the object is stored elsewhere. The longest
+   * matching org prefix wins; `null` means no org provider owns the path and
+   * the caller must reject it (save-media answers 400 for that case).
+   */
+  async resolveAdapterForPath(
+    orgId: string,
+    filePath: string
+  ): Promise<{ adapter: IStorageAdapter; configId: string | null } | null> {
+    const targets = await this.#getOrgStoragePathTargets(orgId);
+    const match = targets
+      .filter((target) => filePath.startsWith(target.prefix))
+      .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+    if (!match) {
+      return null;
+    }
+
+    if (!match.configId) {
+      return {
+        adapter: await this.getBaseAdapterForOrg(orgId, true),
+        configId: null,
+      };
+    }
+
+    const config = await this._storageRepository.findById(orgId, match.configId);
+    if (!config || config.organizationId !== orgId) {
+      return null;
+    }
+    return {
+      adapter: this.#buildAdapter(config as StorageConfigRow),
+      configId: config.id,
+    };
   }
 
   // Resolve the storage adapter for a given folder by walking the parentId
