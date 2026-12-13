@@ -8457,5 +8457,8 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Các lượt xóa thành công trên nền tảng không thể hoàn tác. Bài đăng vẫn ở lại Postmill để bạn có thể thử lại các kênh bị lỗi.",
   "remote_delete_confirmation_one": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác.",
-  "remote_delete_confirmation_other": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác."
+  "remote_delete_confirmation_other": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác.",
+  "files_moved_partial": "Đã di chuyển {{moved}} trong {{total}} tệp; {{count}} tệp vẫn ở lại vị trí cũ",
+  "failed_to_move_files": "Không thể di chuyển tệp",
+  "files_move_result_unknown": "Không thể xác nhận kết quả di chuyển. Hãy kiểm tra thư mục trước khi thử lại."
 }

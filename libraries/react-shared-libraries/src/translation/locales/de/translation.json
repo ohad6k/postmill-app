@@ -8457,5 +8457,8 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Erfolgreiche Löschungen auf Plattformen können nicht rückgängig gemacht werden. Der Beitrag bleibt in Postmill, damit du die fehlgeschlagenen Kanäle erneut versuchen kannst.",
   "remote_delete_confirmation_one": "{{count}} veröffentlichte Veröffentlichung endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
-  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden."
+  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
+  "files_moved_partial": "{{moved}} von {{total}} Dateien verschoben; {{count}} verblieben am bisherigen Ort",
+  "failed_to_move_files": "Dateien konnten nicht verschoben werden",
+  "files_move_result_unknown": "Das Ergebnis des Verschiebens konnte nicht bestätigt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
 }
