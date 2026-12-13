@@ -520,7 +520,7 @@ describe('FileService — cross-provider move', () => {
 
     const result = await service.bulkMove('org-1', ['a', 'b'], 'dst-folder');
 
-    expect(result).toEqual({ count: 2 });
+    expect(result).toEqual({ count: 2, failedIds: [] });
     expect(model.file.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['a', 'b'] }, organizationId: 'org-1' },
       data: { folderId: 'dst-folder' },
@@ -529,7 +529,7 @@ describe('FileService — cross-provider move', () => {
     expect(srcAdapter.writeBuffer).not.toHaveBeenCalled();
   });
 
-  it('bulkMove: partial failure moves what succeeds and keeps the { count } shape', async () => {
+  it('bulkMove: partial failure moves what succeeds and reports the files left behind', async () => {
     const { fileRepo, model } = makeRepo();
     model.file.findUnique.mockImplementation(({ where }: any) =>
       Promise.resolve({
@@ -555,7 +555,7 @@ describe('FileService — cross-provider move', () => {
     const result = await service.bulkMove('org-1', ['a', 'b', 'c'], 'dst-folder');
 
     // a took the batched cheap path, b migrated, c failed and was skipped.
-    expect(result).toEqual({ count: 2 });
+    expect(result).toEqual({ count: 2, failedIds: ['c'] });
     expect(model.file.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['a'] }, organizationId: 'org-1' },
       data: { folderId: 'dst-folder' },
@@ -569,6 +569,47 @@ describe('FileService — cross-provider move', () => {
     expect(srcAdapter.removeFile).toHaveBeenCalledWith('p-b');
     expect(srcAdapter.readFile).toHaveBeenCalledWith('p-b');
     expect(srcAdapter.readFile).toHaveBeenCalledWith('p-c');
+  });
+
+  it('bulkMove: reports a selected file that no longer exists', async () => {
+    const { fileRepo, model } = makeRepo();
+    model.file.findUnique.mockImplementation(({ where }: any) =>
+      Promise.resolve({
+        a: { id: 'a', folderId: 'same-folder', path: 'p-a' },
+      }[where.id as string] ?? null)
+    );
+    model.fileFolder.findFirst.mockResolvedValue({ id: 'dst-folder' });
+    model.file.updateMany.mockResolvedValue({ count: 1 });
+    const { srcAdapter } = makeMoveAdapters();
+    const service = makeMoveService(fileRepo, () => ({ adapter: srcAdapter, configId: 'cfg-1' }));
+
+    const result = await service.bulkMove('org-1', ['a', 'missing'], 'dst-folder');
+
+    expect(result).toEqual({ count: 1, failedIds: ['missing'] });
+  });
+
+  it('bulkMove: names cheap-path files that disappear before the batch update', async () => {
+    const { fileRepo, model } = makeRepo();
+    const rows: Record<string, any> = {
+      a: { id: 'a', folderId: 'same-folder', path: 'p-a' },
+      b: { id: 'b', folderId: 'same-folder', path: 'p-b' },
+    };
+    model.file.findUnique.mockImplementation(({ where }: any) =>
+      Promise.resolve(rows[where.id as string] ?? null)
+    );
+    model.fileFolder.findFirst.mockResolvedValue({ id: 'dst-folder' });
+    // Only `a` is updated; `b` was deleted between the ownership read and the
+    // update, so the batch count is one short of the requested set.
+    model.file.updateMany.mockImplementation(async () => {
+      rows.a.folderId = 'dst-folder';
+      return { count: 1 };
+    });
+    const { srcAdapter } = makeMoveAdapters();
+    const service = makeMoveService(fileRepo, () => ({ adapter: srcAdapter, configId: 'cfg-1' }));
+
+    const result = await service.bulkMove('org-1', ['a', 'b'], 'dst-folder');
+
+    expect(result).toEqual({ count: 1, failedIds: ['b'] });
   });
 });
 
