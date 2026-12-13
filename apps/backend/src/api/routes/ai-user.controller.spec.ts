@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { EXCEPTION_FILTERS_METADATA } from '@nestjs/common/constants';
 import { ProviderUpstreamError } from '@postmill-ai/provider-kernel';
 
 vi.mock('@postmill-ai/nestjs-libraries/database/prisma/ai-settings/ai-settings.service', () => ({
@@ -105,6 +106,8 @@ import { GuardrailService } from '@postmill-ai/nestjs-libraries/ai/governance/gu
 import { BudgetService } from '@postmill-ai/nestjs-libraries/ai/governance/budget.service';
 import { AnalyticsService } from '@postmill-ai/nestjs-libraries/analytics/analytics.service';
 import { CapabilityNotAvailable } from '@postmill-ai/nestjs-libraries/ai/governance/errors';
+import { AiDefaultsService, DefaultNotConfiguredError } from '@postmill-ai/nestjs-libraries/ai/defaults/ai-defaults.service';
+import { MediaCapabilityFilter } from './media-capability.filter';
 
 const mockOrg = { id: 'org-1', name: 'Test Org' } as any;
 const mockUser = { id: 'user-1', email: 'u@test.com' } as any;
@@ -116,6 +119,7 @@ describe('AiUserController', () => {
   let mediaService: AiMediaService;
   let ragService: RagService;
   let aiModelProvider: AIModelProvider;
+  let aiDefaults: AiDefaultsService;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -124,6 +128,7 @@ describe('AiUserController', () => {
     mediaService = new (AiMediaService as any)();
     ragService = new (RagService as any)();
     aiModelProvider = new (AIModelProvider as any)();
+    aiDefaults = { altText: vi.fn().mockResolvedValue({ altText: 'A cat' }) } as any;
     controller = new AiUserController(
       aiSettings as any,
       settingsManager as any,
@@ -133,7 +138,7 @@ describe('AiUserController', () => {
       {} as GuardrailService,
       {} as BudgetService,
       new (AnalyticsService as any)(),
-      {} as any,
+      aiDefaults as any,
     );
   });
 
@@ -368,18 +373,45 @@ describe('AiUserController', () => {
       );
     });
 
-    it('maps CapabilityNotAvailable → 503 with real message', async () => {
-      (mediaService.generateImage as any).mockRejectedValueOnce(
-        new CapabilityNotAvailable('Image generation is not available', 'image'),
+    it('lets CapabilityNotAvailable reach MediaCapabilityFilter (409), not a 5xx', async () => {
+      const refusal = new CapabilityNotAvailable(
+        'Image generation is not available',
+        'image',
       );
+      (mediaService.generateImage as any).mockRejectedValueOnce(refusal);
+      // The route maps it to 409 through MediaCapabilityFilter; wrapping it in an
+      // HttpException here would make it a 5xx and send it to Sentry.
       await expect(
         controller.createMediaJob(mockOrg, mockUser, { operation: 'image', prompt: 'x' }),
-      ).rejects.toThrow(
-        expect.objectContaining({
-          status: HttpStatus.SERVICE_UNAVAILABLE,
-          message: 'Image generation is not available',
+      ).rejects.toBe(refusal);
+    });
+
+    it('lets DefaultNotConfiguredError reach MediaCapabilityFilter (409), not a 500', async () => {
+      const refusal = new DefaultNotConfiguredError('vision');
+      (aiDefaults.altText as any).mockRejectedValueOnce(refusal);
+      await expect(
+        controller.createMediaJob(mockOrg, mockUser, {
+          operation: 'alt-text',
+          imageUrl: 'https://cdn/in.png',
         }),
+      ).rejects.toBe(refusal);
+    });
+
+    it('alt-text returns the generated description', async () => {
+      const result: any = await controller.createMediaJob(mockOrg, mockUser, {
+        operation: 'alt-text',
+        imageUrl: 'https://cdn/in.png',
+      });
+      expect(result).toEqual({ altText: 'A cat' });
+      expect(aiDefaults.altText).toHaveBeenCalledWith('org-1', 'https://cdn/in.png');
+    });
+
+    it('attaches MediaCapabilityFilter to the route so those refusals answer 409', () => {
+      const filters = Reflect.getMetadata(
+        EXCEPTION_FILTERS_METADATA,
+        AiUserController.prototype.createMediaJob,
       );
+      expect(filters).toContain(MediaCapabilityFilter);
     });
 
     it('maps unexpected error → 500', async () => {

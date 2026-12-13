@@ -10,6 +10,7 @@ import {
   Post,
   Put,
   Query,
+  UseFilters,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -37,7 +38,11 @@ import { AIModelProvider } from '@postmill-ai/nestjs-libraries/ai/ai-model.provi
 import { GuardrailService } from '@postmill-ai/nestjs-libraries/ai/governance/guardrail.service';
 import { BudgetService } from '@postmill-ai/nestjs-libraries/ai/governance/budget.service';
 import { AnalyticsService } from '@postmill-ai/nestjs-libraries/analytics/analytics.service';
-import { AiDefaultsService } from '@postmill-ai/nestjs-libraries/ai/defaults/ai-defaults.service';
+import {
+  AiDefaultsService,
+  DefaultNotConfiguredError,
+} from '@postmill-ai/nestjs-libraries/ai/defaults/ai-defaults.service';
+import { MediaCapabilityFilter } from '@postmill-ai/backend/api/routes/media-capability.filter';
 import { PROMPT_CONSTANTS } from '@postmill-ai/nestjs-libraries/ai/prompt-constants.const';
 import { BrandMemorySearchDto } from '@postmill-ai/backend/dtos/ai/brand-memory-search.dto';
 import type { BrandLogoFileEntry, BrandPaletteEntry } from '@postmill-ai/nestjs-libraries/brands/brand-kit';
@@ -370,6 +375,9 @@ export class AiUserController {
   }
 
   @Post('/media')
+  // Same answer as the classic /media tool routes: an org that has not configured the
+  // capability gets a deliberate 409 with the configuration message, not a 5xx/Sentry report.
+  @UseFilters(MediaCapabilityFilter)
   @Throttle({ default: { limit: 30, ttl: 60000 } })
   async createMediaJob(
     @GetOrgFromRequest() org: Organization,
@@ -464,8 +472,14 @@ export class AiUserController {
     } catch (err) {
       if (err instanceof HttpException) throw err;
       rethrowProviderError(err);
-      if (err instanceof CapabilityNotAvailable) {
-        throw new HttpException(err.message, HttpStatus.SERVICE_UNAVAILABLE);
+      // Deliberate org-configuration refusals are not Postmill failures. Let them
+      // reach MediaCapabilityFilter (409), exactly like the classic media routes —
+      // wrapping them in a 5xx made them read as app errors and spammed Sentry.
+      if (
+        err instanceof CapabilityNotAvailable ||
+        err instanceof DefaultNotConfiguredError
+      ) {
+        throw err;
       }
       this._logger.error(
         `media operation '${body.operation}' failed for org ${orgId}: ${(err as Error).message}`,
