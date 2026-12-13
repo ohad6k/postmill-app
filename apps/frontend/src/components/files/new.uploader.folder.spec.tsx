@@ -28,6 +28,21 @@ vi.mock('@uppy/core', () => {
       (this.handlers[event] ||= []).push(callback);
     }
 
+    once(event: string, callback: (...args: any[]) => any) {
+      const wrapper = (...args: any[]) => {
+        this.handlers[event] = (this.handlers[event] || []).filter(
+          (handler) => handler !== wrapper
+        );
+        return callback(...args);
+      };
+      (this.handlers[event] ||= []).push(wrapper);
+    }
+
+    // The release uploader removes successful files by iterating its plugins
+    // (and waiting for thumbnails when one is still generating). This fake
+    // registers no plugins, so removal is immediate and this is a no-op.
+    iteratePlugins(_callback: (plugin: any) => void) {}
+
     removeFile(id: string) {
       delete this.files[id];
     }
