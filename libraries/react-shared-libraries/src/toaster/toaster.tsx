@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
+import { useT } from '../translation/get.transation.service.client';
 
 type ToasterEvent = {
   text: string;
@@ -10,6 +11,12 @@ type ToasterEvent = {
   /** Optional action link rendered after the text (e.g. "Open settings"). */
   href?: string;
   hrefLabel?: string;
+  /**
+   * Leave the toast up until the user dismisses it. Use for a completed
+   * background job whose result the user must be able to act on later, where
+   * the default 4.2s toast would be gone before they look back.
+   */
+  sticky?: boolean;
 };
 
 class ToasterEmitter extends EventTarget {
@@ -27,23 +34,44 @@ export const Toaster = () => {
   );
   const [toasterHref, setToasterHref] = useState<string | undefined>(undefined);
   const [toasterHrefLabel, setToasterHrefLabel] = useState<string | undefined>(undefined);
+  const [toasterSticky, setToasterSticky] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const t = useT();
   useEffect(() => {
     const onShow = (event: Event) => {
       const params = (event as CustomEvent<ToasterEvent>).detail;
-      const { text, type, href, hrefLabel } = params;
+      const { text, type, href, hrefLabel, sticky } = params;
       setToasterText(text);
       setToasterType(type || 'success');
       setToasterHref(href);
       setToasterHrefLabel(hrefLabel);
+      setToasterSticky(!!sticky);
       setShowToaster(true);
-      setTimeout(() => {
-        setShowToaster(false);
-      }, 4200);
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
+      if (!sticky) {
+        hideTimer.current = setTimeout(() => {
+          setShowToaster(false);
+        }, 4200);
+      }
     };
     toaster.addEventListener('show', onShow);
     return () => {
       toaster.removeEventListener('show', onShow);
+      if (hideTimer.current) {
+        clearTimeout(hideTimer.current);
+        hideTimer.current = null;
+      }
     };
+  }, []);
+  const dismiss = useCallback(() => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+    setShowToaster(false);
   }, []);
   if (!showToaster) {
     return <></>;
@@ -53,6 +81,8 @@ export const Toaster = () => {
   // modal overlay (z 200+). Body-level + z-[1000] keeps it on top.
   const toast = (
     <div
+      role="status"
+      aria-live="polite"
       className={clsx(
         'animate-fadeDown rounded-[8px] gap-[18px] flex items-center overflow-hidden bg-btnSimple p-[16px] min-w-[319px] fixed start-[50%] text-textColor z-[1000] top-[32px] -translate-x-[50%] h-[56px] before:content-[""] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[4px]',
         toasterType === 'success' ? 'shadow-greenToast before:bg-[#6CE9A6]' : toasterType === 'warning' ? 'shadow-yellowToast before:bg-[#EF4444]' : 'shadow-greenToast before:bg-[#3B82F6]'
@@ -94,6 +124,30 @@ export const Toaster = () => {
         <a href={toasterHref} className="shrink-0 underline text-textColor">
           {toasterHrefLabel || toasterHref}
         </a>
+      )}
+      {toasterSticky && (
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label={t('dismiss', 'Dismiss')}
+          className="shrink-0 text-textColor/70 hover:text-textColor"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6 6l12 12M18 6L6 18"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </button>
       )}
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -144,13 +198,23 @@ export const Toaster = () => {
 };
 export const useToaster = () => {
   return {
-    show: useCallback((text: string, type?: 'success' | 'warning', href?: string, hrefLabel?: string) => {
-      toaster.show({
-        text,
-        type,
-        href,
-        hrefLabel,
-      });
-    }, []),
+    show: useCallback(
+      (
+        text: string,
+        type?: 'success' | 'warning',
+        href?: string,
+        hrefLabel?: string,
+        sticky = false
+      ) => {
+        toaster.show({
+          text,
+          type,
+          href,
+          hrefLabel,
+          sticky,
+        });
+      },
+      []
+    ),
   };
 };

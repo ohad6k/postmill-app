@@ -260,6 +260,28 @@ export function useUppyUploader(props: {
   tRef.current = t;
 
   const uppyRef = useRef<Uppy | null>(null);
+  // The uploader can outlive its host (the composer closes while a batch is in
+  // flight). It must stay alive until that batch is delivered so the media is
+  // not lost, then release Uppy and its listeners instead of leaking them.
+  const detachedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      detachedRef.current = true;
+      const uppy = uppyRef.current;
+      if (!uppy || uppy.getFiles().length > 0) {
+        return;
+      }
+      try {
+        uppy.destroy();
+      } catch {
+        // A plugin may already have torn the instance down; nothing to do.
+      }
+      if (uppyRef.current === uppy) {
+        uppyRef.current = null;
+      }
+    };
+  }, []);
 
   // Fetch the shared server limits once on mount and update the live Uppy
   // restriction so the client pre-check can never drift from the server pipe.
@@ -326,6 +348,22 @@ export function useUppyUploader(props: {
       uppy.once('thumbnail:all-generated' as any, remove);
     };
 
+    // Free the instance once a late batch has been handed to its completion
+    // handler. While files remain queued this is a no-op, so a second batch is
+    // never cancelled by the first one finishing.
+    const releaseIfDetached = () => {
+      if (!detachedRef.current) return;
+      if (uppy.getFiles().length > 0) return;
+      try {
+        uppy.destroy();
+      } catch {
+        // Already destroyed by a plugin teardown.
+      }
+      if (uppyRef.current === uppy) {
+        uppyRef.current = null;
+      }
+    };
+
     uppy.addPreProcessor((fileIDs) => {
       return new Promise<void>((resolve, reject) => {
         const files = uppy.getFiles();
@@ -384,6 +422,7 @@ export function useUppyUploader(props: {
         fileOrderIndex = 0;
       }
       callbacksRef.current.onEnd();
+      releaseIfDetached();
     });
     uppy.on('upload-start', () => {
       callbacksRef.current.onStart();
@@ -463,16 +502,24 @@ export function useUppyUploader(props: {
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+        try {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          callbacksRef.current.onUploadSuccess(loadAllMedia);
+        } finally {
+          releaseIfDetached();
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 
       setLockedRef.current(false);
       fileOrderIndex = 0;
-      callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
+      try {
+        callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
+      } finally {
+        releaseIfDetached();
+      }
     });
     uppy.on('upload-success', (file, response) => {
       // @ts-ignore

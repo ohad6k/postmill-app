@@ -148,6 +148,50 @@ describe('useLaunchStore', () => {
       expect(global.map((g) => g.content)).toEqual(['A', 'C']);
     });
   });
+
+  describe('append media reports whether it was delivered', () => {
+    const media = [{ id: 'media-1', path: '/media-1.png' }];
+
+    it('returns true and appends when the global post still exists', () => {
+      const store = useLaunchStore;
+      store.getState().setGlobalValue([
+        { id: 'post-1', content: 'A', delay: 0, media: [] },
+      ]);
+
+      expect(store.getState().appendGlobalValueMedia(0, media)).toBe(true);
+      expect(store.getState().global[0].media).toEqual(media);
+    });
+
+    it('returns false instead of silently dropping media after a reset', () => {
+      const store = useLaunchStore;
+      store.getState().setGlobalValue([
+        { id: 'post-1', content: 'A', delay: 0, media: [] },
+      ]);
+      store.getState().reset();
+
+      expect(store.getState().appendGlobalValueMedia(0, media)).toBe(false);
+      expect(store.getState().global).toEqual([]);
+    });
+
+    it('returns true only for an existing channel post', () => {
+      const store = useLaunchStore;
+      const int = integration('a');
+      store.getState().setAllIntegrations([int]);
+      store.getState().addInternalValue(0, int.id, [
+        { id: 'post-1', content: 'A', delay: 0, media: [] },
+      ]);
+
+      expect(
+        store.getState().appendInternalValueMedia(int.id, 0, media)
+      ).toBe(true);
+      expect(
+        store.getState().appendInternalValueMedia(int.id, 5, media)
+      ).toBe(false);
+      expect(
+        store.getState().appendInternalValueMedia('missing', 0, media)
+      ).toBe(false);
+    });
+  });
 });
 
 

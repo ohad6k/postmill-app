@@ -138,11 +138,11 @@ interface StoreState {
     integrationId: string,
     index: number,
     media: DesignMedia[]
-  ) => void;
+  ) => boolean;
   appendGlobalValueMedia: (
     index: number,
     media: DesignMedia[]
-  ) => void;
+  ) => boolean;
   setPostComment: (postComment: PostComment) => void;
   setActivateExitButton?: (activateExitButton: boolean) => void;
   setDummy: (dummy: boolean) => void;
@@ -216,7 +216,7 @@ const pruneDesignState = (
   return { designAttachments, designManualSelections };
 };
 
-export const useLaunchStore = create<StoreState>()((set) => ({
+export const useLaunchStore = create<StoreState>()((set, get) => ({
   ...initialState,
   bumpSettingsRevision: () =>
     set((state) => ({ settingsRevision: state.settingsRevision + 1 })),
@@ -731,7 +731,17 @@ export const useLaunchStore = create<StoreState>()((set) => ({
     integrationId: string,
     index: number,
     media: DesignMedia[]
-  ) =>
+  ) => {
+    const integration = get().internal.find(
+      (item) => item.integration.id === integrationId
+    );
+    // The composer may have been reset (or switched away from this channel)
+    // before the upload finished. Report that instead of silently dropping the
+    // media: `set` over an empty list would look like a successful hand-off.
+    if (!integration || !integration.integrationValue[index]) {
+      return false;
+    }
+
     set((state) => ({
       internal: state.internal.map((item) =>
         item.integration.id === integrationId
@@ -745,18 +755,28 @@ export const useLaunchStore = create<StoreState>()((set) => ({
             }
           : item
       ),
-    })),
+    }));
+    return true;
+  },
   appendGlobalValueMedia: (
     index: number,
     media: DesignMedia[]
-  ) =>
+  ) => {
+    // A reset composer has `global: []`, so mapping over it would discard the
+    // completed upload without an error. Signal the failed hand-off instead.
+    if (!get().global[index]) {
+      return false;
+    }
+
     set((state) => ({
       global: state.global.map((item, i) =>
         i === index
           ? { ...item, media: [...(item?.media || []), ...media] }
           : item
       ),
-    })),
+    }));
+    return true;
+  },
   setPostComment: (postComment: PostComment) =>
     set((state) => ({
       postComment,

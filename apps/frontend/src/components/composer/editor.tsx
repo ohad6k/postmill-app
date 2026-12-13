@@ -650,7 +650,7 @@ export const Editor: FC<{
   allValues?: any[];
   onChange: (value: string) => void;
   setImages?: (value: any[]) => void;
-  appendImages?: (value: any[]) => void;
+  appendImages?: (value: any[]) => boolean | void;
   editable?: boolean;
   validateChars?: boolean;
   comments: boolean | 'no-media';
@@ -727,9 +727,56 @@ export const Editor: FC<{
   );
   const [loading, setLoading] = useState(false);
 
+  // The Uppy instance outlives this editor, so a batch can complete after the
+  // composer was closed or the user navigated away. Remember whether this
+  // editor can still take the media before the uploader's callback fires.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const notifyUnattachedUpload = useCallback(
+    (files: any[]) => {
+      const saved = files.filter(
+        (file) => file && typeof file === 'object' && file.id
+      );
+      if (!saved.length) {
+        return;
+      }
+
+      // The rows are already durable in Files (the uploader saved them), but
+      // they could not be attached to the post. A transient toast would be
+      // gone before the user returns, so keep it up until dismissed and point
+      // straight at Files.
+      toaster.show(
+        `${t('uploaded_n_files', 'Uploaded {{count}} file', {
+          count: saved.length,
+        })} — ${t('saved_to_files', 'Saved to Files')}`,
+        'warning',
+        '/files',
+        t('open_in_files', 'Open in Files'),
+        true
+      );
+    },
+    [t, toaster]
+  );
+
   const uppy = useUppyUploader({
     onUploadSuccess: (result: any) => {
-      appendImages(result);
+      const files = Array.isArray(result) ? result : [];
+      // A reset composer maps over an empty list, which used to look like a
+      // successful hand-off. Treat "not mounted" and "nothing was attached" as
+      // a failed delivery so the completed media cannot disappear silently.
+      const attached =
+        mountedRef.current &&
+        !!appendImages &&
+        appendImages(files) !== false;
+      if (!attached) {
+        notifyUnattachedUpload(files);
+      }
       uppy.clear();
     },
     allowedFileTypes: 'image/*,video/mp4',
