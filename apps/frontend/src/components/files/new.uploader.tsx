@@ -439,34 +439,72 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+        // Settle every save independently: one refused or thrown call must not
+        // withhold the rows that did save, the lock release, or the notice.
+        const saveResults = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+            // A handled refusal (402/406/403 NO_WORKSPACE) still reaches us as a
+            // response. Its body is an error envelope, never a media row.
+            if (!response.ok) {
+              throw new Error(
+                `save-media failed for "${name}" (${response.status})`
+              );
+            }
+            return { file: await response.json(), order };
+          })
+        );
+
+        const saved = saveResults
+          .flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
           )
-        )
           .sort((a, b) => {
             return a.order - b.order;
           })
           .map((p) => p.file);
+        const refused = saveResults.flatMap((result, index) =>
+          result.status === 'rejected' ? [toSave[index].name] : []
+        );
 
-        setLockedRef.current(false);
-        fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+        try {
+          for (const savedFile of saved) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          if (saved.length > 0) {
+            callbacksRef.current.onUploadSuccess(saved);
+          }
+        } finally {
+          setLockedRef.current(false);
+          fileOrderIndex = 0;
+          if (refused.length > 0) {
+            toastRef.current.show(
+              saved.length > 0
+                ? tRef.current(
+                    'upload_save_partial',
+                    'Saved {{saved}} of {{total}} files. Could not save: {{names}}',
+                    {
+                      saved: saved.length,
+                      total: toSave.length,
+                      names: refused.join(', '),
+                    }
+                  )
+                : tRef.current(
+                    'upload_save_failed',
+                    'Could not save the uploaded files: {{names}}',
+                    { names: refused.join(', ') }
+                  ),
+              'warning'
+            );
+          }
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 

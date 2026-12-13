@@ -4411,6 +4411,8 @@
   "file_size_kb": "{{size}} Ko",
   "file_size_mb": "{{size}} Mo",
   "upload_max_size_toast": "Taille maximale autorisée : {{size}} Mo.",
+  "upload_save_failed": "Impossible d’enregistrer les fichiers importés : {{names}}",
+  "upload_save_partial": "{{saved}} fichiers sur {{total}} enregistrés. Non enregistrés : {{names}}",
   "stock_import_fallback": "stock-import",
   "ai_image": "Image IA",
   "ai_video": "Vidéo IA",
