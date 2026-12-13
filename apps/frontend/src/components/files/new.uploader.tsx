@@ -43,6 +43,10 @@ const DEFAULT_LIMITS: UploadLimits = {
 type UploadFile = UppyFile<any, any>;
 type Translate = ReturnType<typeof useT>;
 
+type SaveMediaOutcome =
+  | { order: number; saved: true; file: any }
+  | { order: number; saved: false; name: string; reason: string };
+
 const expandedAllowedTypes = (allowedFileTypes: string, transloadit: string[]) =>
   allowedFileTypes
     .split(',')
@@ -439,34 +443,95 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
+        // Every /files/save-media call persists one export on its own, so a
+        // refusal must not abort the whole batch — but it must not be counted
+        // as a saved row either. A non-2xx answer still carries a JSON error
+        // envelope; parsing it as if it were the created File is what handed a
+        // refused save to the host as a success.
+        const fallbackReason = tRef.current(
+          'save_media_refused_reason',
+          'The server refused to save the file'
+        );
+        const outcomes: SaveMediaOutcome[] = await Promise.all(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            try {
+              const response = await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              });
+
+              if (!response.ok) {
+                return {
+                  order,
+                  saved: false as const,
+                  name,
+                  reason: await readErrorMessage(response, fallbackReason),
+                };
+              }
+
+              return { order, saved: true as const, file: await response.json() };
+            } catch {
+              // Network failure or an unreadable body: nothing was saved and
+              // there is no error envelope to read a reason from.
+              return {
+                order,
+                saved: false as const,
+                name,
+                reason: fallbackReason,
+              };
+            }
           })
+        );
+
+        const loadAllMedia = outcomes
+          .flatMap((outcome) =>
+            outcome.saved ? [{ order: outcome.order, file: outcome.file }] : []
+          )
+          .sort((a, b) => a.order - b.order)
           .map((p) => p.file);
+
+        const refused = outcomes.filter(
+          (outcome): outcome is Extract<SaveMediaOutcome, { saved: false }> =>
+            !outcome.saved
+        );
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+
+        try {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          // Only confirm saves that actually produced a File row; the host
+          // treats this callback as proof that the batch reached Files.
+          if (loadAllMedia.length > 0) {
+            callbacksRef.current.onUploadSuccess(loadAllMedia);
+          }
+        } finally {
+          // Warn even if a host callback throws, and last, so a host's own
+          // notice cannot replace the refusal report.
+          if (refused.length > 0) {
+            const first = refused[0];
+            toastRef.current.show(
+              refused.length === 1
+                ? tRef.current(
+                    'save_media_refused',
+                    'Could not save "{{fileName}}" to Files: {{reason}}',
+                    { fileName: first.name, reason: first.reason }
+                  )
+                : tRef.current(
+                    'save_media_refused_many',
+                    '{{count}} files could not be saved to Files: {{reason}}',
+                    { count: refused.length, reason: first.reason }
+                  ),
+              'warning'
+            );
+          }
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 

@@ -14,11 +14,12 @@ vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({
   useFetch: () => mockFetch,
 }));
 
+const mockVariables = vi.hoisted(() => ({ transloadit: [] as string[] }));
 vi.mock('@postmill-ai/react/helpers/variable.context', () => ({
   useVariables: () => ({
     backendUrl: '',
     disableImageCompression: true,
-    transloadit: [],
+    transloadit: mockVariables.transloadit,
   }),
 }));
 
@@ -168,6 +169,7 @@ beforeEach(() => {
   mockSetLocked.mockClear();
   mockFetch.mockReset();
   mockFetch.mockResolvedValue({ ok: true, json: async () => limits });
+  mockVariables.transloadit = [];
   vi.stubGlobal('XMLHttpRequest', FakeXMLHttpRequest);
 });
 
@@ -378,5 +380,187 @@ describe('useUppyUploader', () => {
     });
     await waitFor(() => expect(uppy.getFiles()).toHaveLength(0));
     await waitFor(() => expect(mockSetLocked).toHaveBeenLastCalledWith(false));
+  });
+});
+
+const transloaditComplete = (names: string[]) => ({
+  successful: [],
+  failed: [],
+  transloadit: [
+    {
+      results: {
+        ':original': names.map((name, order) => ({
+          url: `https://cdn.test/${name}`,
+          name,
+          user_meta: { addedOrder: String(order) },
+        })),
+      },
+    },
+  ],
+});
+
+const emitTransloaditComplete = async (uppy: unknown, names: string[]) => {
+  await act(async () => {
+    (uppy as { emit: (event: string, payload: unknown) => void }).emit(
+      'complete',
+      transloaditComplete(names)
+    );
+    // Let the completion handler's save-media promises settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+
+const serveSaveMedia = (
+  handler: (name: string) => Promise<Record<string, unknown>>
+) => {
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/files/limits') {
+      return { ok: true, json: async () => limits };
+    }
+    const { name } = JSON.parse(String(init?.body ?? '{}'));
+    return handler(name);
+  });
+};
+
+const okSave = async (name: string) => ({
+  ok: true,
+  status: 200,
+  json: async () => savedFile(`saved-${name}`, name),
+});
+
+const refusedSave = (status: number, message: unknown) => ({
+  ok: false,
+  status,
+  json: async () => ({
+    statusCode: status,
+    message,
+  }),
+});
+
+describe('useUppyUploader refused Transloadit saves', () => {
+  beforeEach(() => {
+    mockVariables.transloadit = ['transloadit-key', 'transloadit-template'];
+  });
+
+  it.each([400, 402, 403, 404, 429, 500])(
+    'reports a %i save-media refusal and does not confirm it as a saved file',
+    async (status) => {
+      serveSaveMedia(async () => refusedSave(status, 'Storage quota exceeded'));
+
+      const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+      await emitTransloaditComplete(uppy, ['a.png']);
+
+      expect(onUploadSuccess).not.toHaveBeenCalled();
+      expect(onFileUploadSuccess).not.toHaveBeenCalled();
+      expect(mockToast).toHaveBeenCalledWith(
+        'Could not save "a.png" to Files: Storage quota exceeded',
+        'warning'
+      );
+      expect(mockSetLocked).toHaveBeenLastCalledWith(false);
+    }
+  );
+
+  it('confirms only the exports that saved and names the refused file', async () => {
+    serveSaveMedia(async (name) =>
+      name === 'b.png'
+        ? refusedSave(400, 'Invalid path')
+        : okSave(name)
+    );
+
+    const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+    await emitTransloaditComplete(uppy, ['a.png', 'b.png', 'c.png']);
+
+    expect(onUploadSuccess).toHaveBeenCalledTimes(1);
+    expect(onUploadSuccess).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'saved-a.png' }),
+      expect.objectContaining({ id: 'saved-c.png' }),
+    ]);
+    expect(onFileUploadSuccess).toHaveBeenCalledTimes(2);
+    expect(onFileUploadSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'saved-a.png' })
+    );
+    expect(onFileUploadSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'saved-c.png' })
+    );
+    expect(mockToast).toHaveBeenCalledWith(
+      'Could not save "b.png" to Files: Invalid path',
+      'warning'
+    );
+    expect(mockSetLocked).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the saved rows in their original add order', async () => {
+    serveSaveMedia(async (name) => {
+      // Resolve in reverse order to prove the sort uses addedOrder.
+      await new Promise((resolve) =>
+        setTimeout(resolve, name === 'a.png' ? 10 : 0)
+      );
+      return okSave(name);
+    });
+
+    const { uppy, onUploadSuccess } = setup();
+    await emitTransloaditComplete(uppy, ['a.png', 'b.png']);
+
+    await waitFor(() =>
+      expect(onUploadSuccess).toHaveBeenCalledWith([
+        expect.objectContaining({ id: 'saved-a.png' }),
+        expect.objectContaining({ id: 'saved-b.png' }),
+      ])
+    );
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('summarises several refusals with the first reason', async () => {
+    serveSaveMedia(async (name) =>
+      refusedSave(404, name === 'a.png' ? 'Object missing' : 'Folder unavailable')
+    );
+
+    const { uppy, onUploadSuccess } = setup();
+    await emitTransloaditComplete(uppy, ['a.png', 'b.png']);
+
+    expect(onUploadSuccess).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(
+      '2 files could not be saved to Files: Object missing',
+      'warning'
+    );
+  });
+
+  it('reports a refusal whose body has no readable JSON message', async () => {
+    serveSaveMedia(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => {
+        throw new SyntaxError('Unexpected token <');
+      },
+    }));
+
+    const { uppy, onUploadSuccess } = setup();
+    await emitTransloaditComplete(uppy, ['a.png']);
+
+    expect(onUploadSuccess).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(
+      'Could not save "a.png" to Files: The server refused to save the file',
+      'warning'
+    );
+  });
+
+  it('keeps saving the batch when one save request rejects', async () => {
+    serveSaveMedia(async (name) => {
+      if (name === 'b.png') {
+        throw new TypeError('Failed to fetch');
+      }
+      return okSave(name);
+    });
+
+    const { uppy, onUploadSuccess } = setup();
+    await emitTransloaditComplete(uppy, ['a.png', 'b.png']);
+
+    expect(onUploadSuccess).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'saved-a.png' }),
+    ]);
+    expect(mockToast).toHaveBeenCalledWith(
+      'Could not save "b.png" to Files: The server refused to save the file',
+      'warning'
+    );
   });
 });
