@@ -11,7 +11,10 @@ import { useVariables } from '@postmill-ai/react/helpers/variable.context';
 import Compressor from '@uppy/compressor';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
 import { useLaunchStore } from '@postmill-ai/frontend/components/composer/store';
-import { uniqBy } from 'lodash';
+import {
+  collectSaveMediaItems,
+  toSaveMediaBody,
+} from '@postmill-ai/frontend/components/files/transloadit-save-items';
 import {
   checkUploadLimit,
   UPLOAD_ALLOWED_MIME_TYPES,
@@ -426,40 +429,22 @@ export function useUppyUploader(props: {
       if (transloaditRef.current.length > 0) {
         // @ts-ignore
         const allRes = result.transloadit[0].results;
-        const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
-          // @ts-ignore
-          Object.values(allRes).flatMap((p: any[]) => {
-            return p.flatMap((item) => ({
-              name: item.url.split('/').pop(),
-              originalName: item.name || '',
-              path: item.url,
-              order: +item.user_meta.addedOrder,
-            }));
-          }),
-          (item) => item.name
-        );
+        // The folder open when the file was added rides along as Uppy metadata
+        // and comes back on each result — it must also go on the save-media
+        // body, or the server files the rows at the library root and the
+        // folder-scoped refresh never shows them.
+        const toSave = collectSaveMediaItems(allRes, folderIdRef.current);
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
+        const loadAllMedia = await Promise.all(
+          toSave.map(async (item) => {
+            return (
+              await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify(toSaveMediaBody(item)),
+              })
+            ).json();
           })
-          .map((p) => p.file);
+        );
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
