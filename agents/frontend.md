@@ -63,7 +63,15 @@ What the fetch wrapper does automatically:
   `csrf_token` cookie and sends `x-csrf-token`.
 - `afterRequest` (in `layout.context.tsx`) is the session/billing chokepoint: 401/`logout` header →
   redirect `/auth/logout`; `reload`/`onboarding` headers → redirect/reload; **402 → payment dialog**;
-  **406 → finish-trial dialog**. If it returns false the fetch never resolves — don't swallow that.
+  **406 → finish-trial dialog**; **403 `NO_WORKSPACE` → `/no-workspace`**. If it returns false the
+  fetch never resolves — don't swallow that.
+- The `NO_WORKSPACE` redirect goes through `navigateToNoWorkspace()` in
+  `components/layout/no.workspace.ts`; never assign `window.location` directly for it. That helper
+  flushes any unfinished `/files/save-media` batch into a sessionStorage handoff, and
+  `/no-workspace` renders it as a persistent saved-media notice. A multi-file batch registers with
+  `beginNoWorkspaceMediaSaveBatch()` and calls `recordSaved()` for each row as its call returns
+  (2xx), then `settle()` when the whole batch finishes with the workspace intact. The redirect can
+  therefore outrun the uploader without losing the rows it already persisted.
 
 Standard pattern — one SWR hook per resource, defined per-file (no barrel exports of hooks):
 

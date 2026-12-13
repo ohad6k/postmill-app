@@ -15,6 +15,7 @@ import {
   navigateAfterAuth,
   SSO_CLOSE_FALLBACK_MS,
 } from '@postmill-ai/frontend/components/auth/sso-popup';
+import { navigateToNoWorkspace } from '@postmill-ai/frontend/components/layout/no.workspace';
 export default function LayoutContext(params: { children: ReactNode }) {
   if (params?.children) {
     // eslint-disable-next-line react/no-children-prop
@@ -98,9 +99,10 @@ function LayoutContextInner(params: { children: ReactNode }) {
           .then((body) => body?.error)
           .catch(() => null);
         if (error === 'NO_WORKSPACE') {
-          if (window.location.pathname !== '/no-workspace') {
-            window.location.href = '/no-workspace';
-          }
+          // Persisted rows from a media-save batch must reach the redirect
+          // target: this helper flushes them into the /no-workspace notice
+          // before the tab unloads. See components/layout/no.workspace.ts.
+          navigateToNoWorkspace();
           return false;
         }
       }

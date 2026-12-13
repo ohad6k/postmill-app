@@ -20,6 +20,7 @@ import {
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
 import { useUppyDashboardA11y } from '@postmill-ai/frontend/components/files/uppy.a11y';
 import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
+import { beginNoWorkspaceMediaSaveBatch } from '@postmill-ai/frontend/components/layout/no.workspace';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -439,22 +440,39 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
+        // `/files/save-media` persists one row per call, so a batch that loses
+        // workspace access mid-flight can already have saved rows when a later
+        // call answers 403 NO_WORKSPACE. Record each row as its call returns;
+        // the redirect chokepoint flushes those rows into the /no-workspace
+        // notice even if the batch has not settled yet.
+        const saveBatch = beginNoWorkspaceMediaSaveBatch();
+
         const loadAllMedia = (
           await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
+            toSave.map(async ({ name, path, originalName, order }) => {
+              const response = await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              });
+              // A 2xx response is the row that persisted; count it before the
+              // body is parsed so a redirect cannot outrun the handoff.
+              if (response.ok) {
+                saveBatch.recordSaved(originalName || name);
+              }
+              const file = await response.json();
+              return { file, order };
+            })
+          ).finally(() => {
+            // The batch finished (success or failure) with the workspace
+            // intact, so its rows must not surface on a later NO_WORKSPACE
+            // redirect. A NO_WORKSPACE refusal withholds its response, so this
+            // never runs in that case; navigateToNoWorkspace flushes instead.
+            saveBatch.settle();
+          })
         )
           .sort((a, b) => {
             return a.order - b.order;
