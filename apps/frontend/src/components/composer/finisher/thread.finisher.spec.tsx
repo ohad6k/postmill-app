@@ -6,20 +6,29 @@ import { IntegrationContext } from '@postmill-ai/frontend/components/launches/he
 import { useLaunchStore } from '@postmill-ai/frontend/components/composer/store';
 import { ThreadFinisher } from './thread.finisher';
 
+const mocks = vi.hoisted(() => ({
+  editorProps: { current: null as any },
+}));
+
 vi.mock('@postmill-ai/frontend/components/layout/set.timezone', async () => {
   const dayjs = (await import('dayjs')).default;
   return { newDayjs: () => dayjs() };
 });
 
-vi.mock('@postmill-ai/frontend/components/composer/editor', () => ({
-  Editor: (props: any) => (
-    <div
-      data-testid="finisher-editor"
-      data-value={props.value}
-      aria-label={props.ariaLabel}
-    />
-  ),
-}));
+vi.mock('@postmill-ai/frontend/components/composer/editor', async () => {
+  const React = await import('react');
+  return {
+    Editor: (props: any) => {
+      mocks.editorProps.current = props;
+      return React.createElement('div', {
+        'data-testid': 'finisher-editor',
+        'data-value': props.value,
+        'data-disable-media': String(!!props.disableMedia),
+        'aria-label': props.ariaLabel,
+      });
+    },
+  };
+});
 
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
   useT: () => (key: string, fallback?: any, params?: any) => {
@@ -69,6 +78,7 @@ describe('ThreadFinisher', () => {
   afterEach(() => {
     cleanup();
     useLaunchStore.getState().reset();
+    mocks.editorProps.current = null;
   });
 
   it('labels the editor and uses platform-neutral copy on Threads', async () => {
@@ -110,5 +120,16 @@ describe('ThreadFinisher', () => {
     expect(screen.getByTestId('finisher-editor').getAttribute('data-value')).toBe(
       'Saved closing post'
     );
+  });
+
+  it('disables media on its text-only editor', () => {
+    renderFinisher('threads');
+
+    expect(mocks.editorProps.current).toEqual(
+      expect.objectContaining({ disableMedia: true })
+    );
+    expect(
+      screen.getByTestId('finisher-editor').getAttribute('data-disable-media')
+    ).toBe('true');
   });
 });

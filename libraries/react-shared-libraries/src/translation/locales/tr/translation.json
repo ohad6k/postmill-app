@@ -8457,5 +8457,7 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Platformlarda başarılı olan silme işlemleri geri alınamaz. Gönderi Postmill'de kalır; böylece başarısız kanalları yeniden deneyebilirsiniz.",
   "remote_delete_confirmation_one": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz.",
-  "remote_delete_confirmation_other": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz."
+  "remote_delete_confirmation_other": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz.",
+"media_upload_not_available": "Bu alan yalnızca metin destekler. Medyayı gönderinize ekleyin.",
+  "media_saved_to_files_not_attached": "Medya Dosyalar'a kaydedildi ancak buraya eklenemedi. Gönderinize ekleyin."
 }

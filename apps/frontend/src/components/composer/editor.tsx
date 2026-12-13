@@ -652,6 +652,8 @@ export const Editor: FC<{
   setImages?: (value: any[]) => void;
   appendImages?: (value: any[]) => void;
   editable?: boolean;
+  /** Fields that cannot store media (the thread finisher) must not start uploads. */
+  disableMedia?: boolean;
   validateChars?: boolean;
   comments: boolean | 'no-media';
   identifier?: string;
@@ -672,6 +674,7 @@ export const Editor: FC<{
     num,
     identifier,
     appendImages,
+    disableMedia,
     dummy,
     chars,
     childButton,
@@ -727,10 +730,44 @@ export const Editor: FC<{
   );
   const [loading, setLoading] = useState(false);
 
+  // A field that stores text only (the thread finisher) has no media
+  // destination to append to. A missing append handler is treated the same way:
+  // accepting the upload would persist the file to Files and then have nowhere
+  // to attach it.
+  const mediaDisabled = !!disableMedia || !appendImages;
+  const notifyMediaUnavailable = useCallback(() => {
+    toaster.show(
+      t(
+        'media_upload_not_available',
+        'This field only supports text. Add media to your post instead.'
+      ),
+      'warning'
+    );
+  }, [toaster, t]);
+
   const uppy = useUppyUploader({
     onUploadSuccess: (result: any) => {
-      appendImages(result);
-      uppy.clear();
+      try {
+        if (!appendImages) {
+          // Backstop for a caller that started an upload before the field
+          // learned it has no media destination: the file is already in Files,
+          // so say where it went instead of throwing mid-batch.
+          toaster.show(
+            t(
+              'media_saved_to_files_not_attached',
+              'The media was saved to Files but could not be attached here. Add it to your post instead.'
+            ),
+            'warning'
+          );
+          return;
+        }
+
+        appendImages(result);
+      } finally {
+        // Always release the uploader, even when the host's append handler
+        // throws, so the composer cannot stay locked in an uploading state.
+        uppy.clear();
+      }
     },
     allowedFileTypes: 'image/*,video/mp4',
     onStart: () => {},
@@ -739,6 +776,11 @@ export const Editor: FC<{
 
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
+      if (mediaDisabled) {
+        notifyMediaUnavailable();
+        return;
+      }
+
       const totalSize = acceptedFiles.reduce((acc, file) => acc + file.size, 0);
 
       if (totalSize > MAX_UPLOAD_SIZE) {
@@ -758,7 +800,7 @@ export const Editor: FC<{
         uppy.addFile(file);
       }
     },
-    [uppy, toaster, t]
+    [uppy, toaster, t, mediaDisabled, notifyMediaUnavailable]
   );
 
   const paste = useCallback(
@@ -785,6 +827,11 @@ export const Editor: FC<{
 
       const totalSize = files.reduce((acc, file) => acc + file.size, 0);
 
+      if (files.length > 0 && mediaDisabled) {
+        notifyMediaUnavailable();
+        return;
+      }
+
       if (totalSize > MAX_UPLOAD_SIZE) {
         toaster.show(
           t(
@@ -804,7 +851,7 @@ export const Editor: FC<{
         uppy.addFile(file);
       }
     },
-    [uppy, num, comments, toaster, t]
+    [uppy, num, comments, toaster, t, mediaDisabled, notifyMediaUnavailable]
   );
 
   const { getRootProps, isDragActive } = useDropzone({
@@ -903,7 +950,12 @@ export const Editor: FC<{
                 !isDragActive ? 'pointer-events-none opacity-0' : 'opacity-100'
               )}
             >
-              {t('drop_files_here_to_upload', 'Drop your files here to upload')}
+              {mediaDisabled
+                ? t(
+                    'media_upload_not_available',
+                    'This field only supports text. Add media to your post instead.'
+                  )
+                : t('drop_files_here_to_upload', 'Drop your files here to upload')}
             </div>
             <div className="px-[10px] pt-[10px] lg:custom:pt-[4px] bg-newBgColorInner rounded-t-[6px] relative z-99">
               <OnlyEditor
@@ -929,17 +981,19 @@ export const Editor: FC<{
             />
             <div className="w-full pointer-events-none">
               <div className="w-full h-[46px] overflow-hidden absolute left-0 bg-newBgColorInner uppyChange">
-                <Dashboard
-                  height={46}
-                  uppy={uppy}
-                  id={`prog-${num}`}
-                  showProgressDetails={true}
-                  hideUploadButton={true}
-                  hideRetryButton={true}
-                  hidePauseResumeButton={true}
-                  hideCancelButton={true}
-                  hideProgressAfterFinish={true}
-                />
+                {!mediaDisabled && (
+                  <Dashboard
+                    height={46}
+                    uppy={uppy}
+                    id={`prog-${num}`}
+                    showProgressDetails={true}
+                    hideUploadButton={true}
+                    hideRetryButton={true}
+                    hidePauseResumeButton={true}
+                    hideCancelButton={true}
+                    hideProgressAfterFinish={true}
+                  />
+                )}
               </div>
             </div>
             <button

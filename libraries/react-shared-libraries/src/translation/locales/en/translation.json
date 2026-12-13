@@ -8457,5 +8457,7 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Successful platform deletions cannot be undone. The post remains in Postmill so you can retry the failed channels.",
   "remote_delete_confirmation_one": "Permanently delete {{count}} published release from Postmill and every supported platform. This cannot be undone.",
-  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone."
+  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone.",
+"media_upload_not_available": "This field only supports text. Add media to your post instead.",
+  "media_saved_to_files_not_attached": "The media was saved to Files but could not be attached here. Add it to your post instead."
 }
