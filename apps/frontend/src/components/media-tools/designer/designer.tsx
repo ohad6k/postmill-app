@@ -74,6 +74,7 @@ import { QrCodeDialog } from './qr-code-dialog';
 import { ShareDialog } from './share-dialog';
 import { fetchDesignForEditor } from './load-design';
 import { downloadPdesignArtifact, replaceDesignerDesignId } from './pdesign-file';
+import { readErrorMessage } from './read-error-message';
 import { BulkCreateDialog, type BulkCreateSource } from './bulk-create-dialog';
 import { EditAsVideoDialog, loadConvertedDesign } from './edit-as-video-dialog';
 import { MobileQuickActions, MobileToolsDialog, MobileWorkspaceSheet, type MobileSheetSnap } from './mobile-designer-tools';
@@ -1134,10 +1135,13 @@ const DesignerContent: FC<
     setPdesignExporting(true);
     try {
       const startRes = await fetch(`/media/designs/${s.designId}/export`, { method: 'POST' });
-      const startData = await startRes.json().catch(() => null);
       if (!startRes.ok) {
-        throw new Error(startData?.message || translate('designer_export_pdesign_failed', 'Failed to export the design file'));
+        throw new Error(await readErrorMessage(
+          startRes,
+          translate('designer_export_pdesign_failed', 'Failed to export the design file')
+        ));
       }
+      const startData = await startRes.json().catch(() => null);
       const jobId = startData.id;
 
       // Poll the job every 2s (the render-video polling idiom) until the
@@ -1147,10 +1151,13 @@ const DesignerContent: FC<
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         const res = await fetch(`/media/designs/export/${jobId}`);
-        const data = await res.json().catch(() => null);
         if (!res.ok) {
-          throw new Error(data?.message || translate('designer_export_pdesign_failed', 'Failed to export the design file'));
+          throw new Error(await readErrorMessage(
+            res,
+            translate('designer_export_pdesign_failed', 'Failed to export the design file')
+          ));
         }
+        const data = await res.json().catch(() => null);
         if (data.status === 'completed') {
           artifactUrl = data.artifactUrl;
           break;
@@ -1196,10 +1203,13 @@ const DesignerContent: FC<
         const form = new FormData();
         form.append('file', file, file.name);
         const res = await fetch('/media/designs/import', { method: 'POST', body: form });
-        const data = await res.json().catch(() => null);
         if (!res.ok) {
-          throw new Error(data?.message || translate('designer_import_failed', 'Failed to import the design file'));
+          throw new Error(await readErrorMessage(
+            res,
+            translate('designer_import_failed', 'Failed to import the design file')
+          ));
         }
+        const data = await res.json().catch(() => null);
         store.getState().loadDesign(data.doc, data.id, data.name, null, null, {
           folder: data.folder,
           updatedAt: data.updatedAt,

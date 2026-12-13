@@ -298,6 +298,77 @@ describe('Designer app-root modals', () => {
     expect(screen.queryByRole('dialog', { name: 'Bulk Create' })).toBeNull();
   });
 
+  describe('.pdesign rate-limit messages', () => {
+    const RATE_LIMITED = 'Too many requests. Please slow down and try again in a moment.';
+    const throttledBody = { statusCode: 429, message: 'ThrottlerException: Too Many Requests' };
+    const jsonResponse = (body: unknown, status = 200) => ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+      text: async () => JSON.stringify(body),
+    });
+
+    const loadSavedDesign = () => {
+      const store = mocks.store!;
+      act(() => store.getState().loadDesign(store.getState().doc, 'design-1', 'My design'));
+    };
+
+    it('replaces the throttled export-start body with the rate-limit notice', async () => {
+      renderDesigner();
+      loadSavedDesign();
+      mocks.fetch.mockImplementation(async () => jsonResponse(throttledBody, 429));
+
+      await act(async () => {
+        mocks.actionCtx?.onExportPostmill();
+      });
+
+      await waitFor(() => expect(mocks.toastShow).toHaveBeenCalledWith(RATE_LIMITED, 'warning'));
+      expect(mocks.toastShow).not.toHaveBeenCalledWith(
+        expect.stringContaining('ThrottlerException'),
+        expect.anything()
+      );
+      expect(mocks.fetch).toHaveBeenCalledWith('/media/designs/design-1/export', { method: 'POST' });
+    });
+
+    it('replaces a throttled export poll with the rate-limit notice', async () => {
+      renderDesigner();
+      loadSavedDesign();
+      mocks.fetch.mockImplementation(async (url: string) =>
+        url === '/media/designs/design-1/export'
+          ? jsonResponse({ id: 'job-1' })
+          : jsonResponse(throttledBody, 429));
+
+      act(() => {
+        void mocks.actionCtx?.onExportPostmill();
+      });
+
+      await waitFor(
+        () => expect(mocks.toastShow).toHaveBeenCalledWith(RATE_LIMITED, 'warning'),
+        { timeout: 5000 }
+      );
+      expect(mocks.toastShow).not.toHaveBeenCalledWith(
+        expect.stringContaining('ThrottlerException'),
+        expect.anything()
+      );
+    });
+
+    it('replaces a throttled import body with the rate-limit notice', async () => {
+      renderDesigner();
+      mocks.fetch.mockImplementation(async () => jsonResponse(throttledBody, 429));
+      const input = document.querySelector('input[accept*=".pdesign"]') as HTMLInputElement;
+
+      fireEvent.change(input, {
+        target: { files: [new File(['design'], 'design.pdesign', { type: 'application/zip' })] },
+      });
+
+      await waitFor(() => expect(mocks.toastShow).toHaveBeenCalledWith(RATE_LIMITED, 'warning'));
+      expect(mocks.toastShow).not.toHaveBeenCalledWith(
+        expect.stringContaining('ThrottlerException'),
+        expect.anything()
+      );
+    });
+  });
+
   describe('Sell Design close guard', () => {
     const openSellDesign = async () => {
       expect(mocks.kebabItems).toEqual(expect.arrayContaining([
