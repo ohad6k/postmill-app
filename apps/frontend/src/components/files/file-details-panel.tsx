@@ -13,6 +13,7 @@ import { FilePreview } from './file-preview';
 import { formatVideoDuration, getDesignLabel, getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { VideoPosterControls } from './video-poster-controls';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 
 const formatDate = (dateStr: string) => {
   try {
@@ -105,14 +106,27 @@ export const FileDetailsPanel: FC<{
 
   const handleSaveName = useCallback(async () => {
     if (name.trim() && name.trim() !== displayName) {
-      await fetch(`/files/${file.id}/rename`, {
+      const res = await fetch(`/files/${file.id}/rename`, {
         method: 'PUT',
         body: JSON.stringify({ name: name.trim() }),
       });
+      // A handled 402/403/429 resolves without throwing and with no data; keep
+      // the editor open and the draft intact instead of refreshing as if it saved.
+      if (!res.ok) {
+        // The shared response handler already shows the localized rate-limit
+        // notice; a second toast would replace it with the raw throttler text.
+        if (res.status !== 429) {
+          toaster.show(
+            await readErrorMessage(res, t('failed_to_rename_file', 'Failed to rename file')),
+            'warning'
+          );
+        }
+        return;
+      }
       onRefresh();
     }
     setEditingName(false);
-  }, [name, displayName, file, fetch, onRefresh]);
+  }, [name, displayName, file, fetch, onRefresh, toaster, t]);
 
   const handleSaveDescription = useCallback(async () => {
     await fetch(`/files/${file.id}/description`, {
