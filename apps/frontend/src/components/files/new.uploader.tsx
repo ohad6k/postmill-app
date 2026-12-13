@@ -439,34 +439,78 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
+        // Each /files/save-media call persists one result on its own. The route
+        // refuses a result whose basename is empty by answering `false` with a
+        // 2xx status, so a successful response is not proof of a saved file:
+        // settle the batch per row and drop the falsy bodies.
+        const settled = await Promise.all(
+          toSave.map(async ({ name, path, originalName, order }) => ({
+            name,
+            originalName,
+            path,
+            order,
+            file: await (
+              await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              })
+            ).json(),
+          }))
+        );
+
+        const loadAllMedia = settled
+          .filter((result) => !!result.file)
           .sort((a, b) => {
             return a.order - b.order;
           })
           .map((p) => p.file);
 
+        // Name the refused results after the save callback so the host's own
+        // success notice cannot replace this warning.
+        const failedFiles = settled
+          .filter((result) => !result.file)
+          .map((result) => result.name || result.originalName || result.path)
+          .join(', ');
+
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+
+        try {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          callbacksRef.current.onUploadSuccess(loadAllMedia);
+        } finally {
+          if (failedFiles) {
+            const partial = loadAllMedia.length > 0;
+            toastRef.current.show(
+              partial
+                ? tRef.current(
+                    'upload_save_partial',
+                    'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                    {
+                      saved: loadAllMedia.length,
+                      total: settled.length,
+                      files: failedFiles,
+                      interpolation: { escapeValue: false },
+                    }
+                  )
+                : tRef.current(
+                    'upload_save_failed',
+                    'Could not save the uploaded media: {{files}}',
+                    {
+                      files: failedFiles,
+                      interpolation: { escapeValue: false },
+                    }
+                  ),
+              'warning'
+            );
+          }
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 
