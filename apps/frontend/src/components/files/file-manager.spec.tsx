@@ -14,12 +14,17 @@ const uploaderProps = vi.hoisted(() => ({
   header: null as any,
   empty: null as any,
 }));
+const translationCalls = vi.hoisted(
+  () => [] as { key: string; fallback: string; vars?: Record<string, unknown> }[]
+);
 
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
-  useT: () => (_key: string, fallback: string, vars?: Record<string, unknown>) =>
-    vars
+  useT: () => (_key: string, fallback: string, vars?: Record<string, unknown>) => {
+    translationCalls.push({ key: _key, fallback, vars });
+    return vars
       ? Object.entries(vars).reduce((s, [k, v]) => s.replace(`{{${k}}}`, String(v)), fallback)
-      : fallback,
+      : fallback;
+  },
 }));
 vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({
   useFetch: () => mockFetch,
@@ -118,6 +123,7 @@ beforeEach(() => {
   uploaderProps.current = null;
   uploaderProps.header = null;
   uploaderProps.empty = null;
+  translationCalls.length = 0;
   window.history.replaceState(null, '', '/files');
   navigation.pathname = '/files';
   respondWith();
@@ -337,6 +343,42 @@ describe('FileManager upload completion notice', () => {
         undefined
       )
     );
+  });
+
+  it('keeps punctuation in a folder name literal instead of HTML-escaping it', async () => {
+    respondWith({
+      folders: [
+        {
+          id: 'd2',
+          name: "John's & Co",
+          color: null,
+          parentId: null,
+          children: [],
+          _count: { files: 0, children: 0 },
+        },
+      ],
+    });
+    renderManager();
+    await waitFor(() => expect(screen.getByLabelText("Open folder John's & Co")).toBeTruthy());
+    fireEvent.click(screen.getByLabelText("Open folder John's & Co"));
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d2'));
+
+    completeUpload([{ folderId: 'd2' }]);
+
+    await waitFor(() =>
+      expect(toasterShow).toHaveBeenCalledWith(
+        'Files uploaded to "John\'s & Co"',
+        'success',
+        undefined,
+        undefined
+      )
+    );
+    expect(
+      translationCalls.find((call) => call.key === 'files_uploaded_to_folder')?.vars
+    ).toMatchObject({
+      folder: "John's & Co",
+      interpolation: { escapeValue: false },
+    });
   });
 
   it('names All Files for a root upload and links back from a subfolder', async () => {
