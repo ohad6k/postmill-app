@@ -439,34 +439,85 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+        // Each /files/save-media call persists one export on its own, so settle
+        // the batch before handing anything back: a refused save must never be
+        // parsed as a saved row, and the exports that did save must still reach
+        // the host.
+        const settled = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+
+            // A non-2xx response still carries a readable JSON error envelope.
+            // Without this guard `.json()` resolves with that envelope and the
+            // host receives it as a second saved file.
+            if (!response.ok) {
+              throw new Error(
+                `save-media refused ${name} with status ${response.status}`
+              );
+            }
+
+            return { file: await response.json(), order };
+          })
+        );
+
+        const loadAllMedia = settled
+          .flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
           )
-        )
           .sort((a, b) => {
             return a.order - b.order;
           })
           .map((p) => p.file);
 
+        const failedNames = settled.flatMap((result, index) =>
+          result.status === 'rejected' ? [toSave[index].name] : []
+        );
+
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+        try {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          // Never confirm an empty batch: the host treats the success callback
+          // as proof that the batch reached Files.
+          if (loadAllMedia.length > 0) {
+            callbacksRef.current.onUploadSuccess(loadAllMedia);
+          }
+        } finally {
+          // Warn even when the host callback throws, so a refused save is never
+          // silent. The warning goes last so a host's per-file success toast
+          // cannot replace it.
+          if (failedNames.length > 0) {
+            const files = failedNames.join(', ');
+            toastRef.current.show(
+              failedNames.length === toSave.length
+                ? tRef.current(
+                    'upload_save_failed',
+                    'Could not save the uploaded media: {{files}}',
+                    { files, interpolation: { escapeValue: false } }
+                  )
+                : tRef.current(
+                    'upload_save_partial',
+                    'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                    {
+                      saved: loadAllMedia.length,
+                      total: toSave.length,
+                      files,
+                      interpolation: { escapeValue: false },
+                    }
+                  ),
+              'warning'
+            );
+          }
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 
