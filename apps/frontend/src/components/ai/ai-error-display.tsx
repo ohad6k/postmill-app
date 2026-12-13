@@ -8,24 +8,12 @@ import {
   providerErrorFromBody,
   providerErrorHeadline,
 } from '@postmill-ai/frontend/components/ai/provider-error';
+import { aiErrorMessage } from '@postmill-ai/frontend/components/ai/ai-error-message';
 
 interface AiErrorDisplayProps {
   error: any;
   onDismiss?: () => void;
 }
-
-const ERROR_TYPE_MAP: Record<string, string> = {
-  'BudgetExceeded': 'ai_budget_exceeded_message',
-  'GuardrailViolation': 'ai_guardrail_violation_message',
-  'CapabilityNotAvailable': 'ai_capability_not_available_message',
-};
-
-const DEFAULT_MESSAGES: Record<string, string> = {
-  'ai_budget_exceeded_message': 'Your organization\'s AI budget cap has been reached. Adjust it in Settings → AI → LLM Providers.',
-  'ai_guardrail_violation_message': 'This request was blocked by a content policy',
-  'ai_capability_not_available_message': 'Image generation isn\'t available on the current AI provider',
-  'ai_error_default': 'An AI error occurred',
-};
 
 export const AiErrorDisplay: FC<AiErrorDisplayProps> = ({ error, onDismiss }) => {
   const t = useT();
@@ -67,25 +55,7 @@ export const AiErrorDisplay: FC<AiErrorDisplayProps> = ({ error, onDismiss }) =>
     );
   }
 
-  let errorType: string | undefined;
-  let rawMessage: string | undefined;
-
-  if (typeof error === 'string') {
-    rawMessage = error;
-  } else if (error && typeof error === 'object') {
-    errorType = error.error;
-    rawMessage = error.message;
-  }
-
-  const translationKey = errorType && ERROR_TYPE_MAP[errorType]
-    ? ERROR_TYPE_MAP[errorType]
-    : undefined;
-
-  const displayedMessage = translationKey
-    ? t(translationKey, DEFAULT_MESSAGES[translationKey])
-    : rawMessage
-      ? rawMessage
-      : t('ai_error_default', DEFAULT_MESSAGES['ai_error_default']);
+  const displayedMessage = aiErrorMessage(t, error);
 
   return (
     <div className="flex items-start gap-[12px] bg-yellow-950/20 border border-yellow-700/30 text-yellow-200 rounded-[8px] px-[16px] py-[12px]">
