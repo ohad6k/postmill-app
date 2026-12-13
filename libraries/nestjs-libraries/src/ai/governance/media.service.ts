@@ -748,6 +748,12 @@ export class AiMediaService {
     }
     const adapter = await this._storageService.getLocalAdapterForOrg(orgId, true);
     const { bytes, ext, mime } = await readValidatedImageSource(url);
+    // KAN-1740: admit the hosted storage meter against the real artifact size
+    // before the object is written. `FileService.saveFile` re-checks the quota
+    // while inserting the row (a concurrent write can consume the headroom
+    // between this gate and the insert), but with no incoming byte count that
+    // check cannot see the new object at all.
+    await this._storageService.assertWithinQuota(orgId, bytes.length);
     const path = await adapter.writeBuffer(bytes, mime);
     const fileName = `${namePrefix}-${Date.now()}.${ext}`;
     const saved = await this._fileService.saveFile(
@@ -756,7 +762,10 @@ export class AiMediaService {
       path,
       fileName,
       undefined,
-      undefined,
+      // The row must carry the real size: cloud adapters return an https:// URL
+      // that cannot be stat()-ed, so a size-less row is never counted toward the
+      // org's metered storage.
+      bytes.length,
       { internal: options.internal },
     );
     return { id: saved.id, path: saved.path, name: saved.name };
@@ -830,13 +839,38 @@ export class AiMediaService {
       throw new Error('Storage/file services are not available');
     }
     const buffer = await this.textToSpeech(text, options);
+    const bytes = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer, 'base64');
     const adapter = await this._storageService.getLocalAdapterForOrg(options.orgId, true);
     const fileName = `voiceover-${Date.now()}.mp3`;
-    const path = await adapter.writeBuffer(
-      Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer, 'base64'),
-      'audio/mpeg',
-    );
-    const saved = await this._fileService.saveFile(options.orgId, fileName, path, fileName);
+    // KAN-1740: same admission rule as `saveUrlToFile` — gate the hosted meter
+    // with the real MP3 length before the write, and record that length on the
+    // row so a cloud adapter's https:// path still counts toward hosted usage.
+    await this._storageService.assertWithinQuota(options.orgId, bytes.length);
+    const path = await adapter.writeBuffer(bytes, 'audio/mpeg');
+    let saved: Awaited<ReturnType<FileService['saveFile']>>;
+    try {
+      saved = await this._fileService.saveFile(
+        options.orgId,
+        fileName,
+        path,
+        fileName,
+        undefined,
+        bytes.length,
+      );
+    } catch (err) {
+      // The insert-time gate can still refuse (or the row write can fail) after
+      // the MP3 is in tenant storage. Remove the object so a refused voiceover
+      // never leaves untracked bytes in the bucket; cleanup is warn-only and
+      // never masks the original refusal.
+      try {
+        await adapter.removeFile(path);
+      } catch (cleanupErr) {
+        this._logger.warn(
+          `Could not remove orphaned voiceover object ${path}: ${(cleanupErr as Error)?.message}`,
+        );
+      }
+      throw err;
+    }
     return { id: saved.id, path: saved.path, name: saved.name };
   }
 

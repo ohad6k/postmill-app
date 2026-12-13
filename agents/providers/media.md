@@ -126,6 +126,8 @@ Reel.Farm slideshow polls return typed `slideshow: { slides: string[] }` instead
 
 Generated video ingestion uses `media/video-artifact.ts`: best-effort ffprobe writes canonical `metadata.dimensions` + `durationMs`, and MP4/M4V/MOV are stream-copied with `+faststart` (never transcoded; original bytes win on any failure). Studio/Replicate job responses expose only sanitized `dimensions`/`durationMs`/`mime`, which the Designer uses before browser probing. The frontend `/uploads` route supports single byte ranges for reliable timeline seeking; preserve its 206/416 behavior when changing media serving.
 
+**Synchronous media saves are quota-admitted with the real byte count.** `AiMediaService.saveUrlToFile` (composer prompt images, Magic Grab backgrounds, design imports) and `textToSpeechAndSave` read the artifact bytes first, run `StorageService.assertWithinQuota(orgId, bytes.length)` before `adapter.writeBuffer`, and pass `bytes.length` as the `fileSize` to `FileService.saveFile`. The explicit size matters on cloud adapters: they return an `https://` URL that `FileRepository.saveFile` cannot `stat()`, so a size-less row is never counted toward hosted usage. `FileService.saveFile` keeps its insert-time `assertWithinQuota` as the authoritative gate for every other caller; a path that writes bytes first must gate before the write and remove the just-written object when the row save is refused.
+
 **Magic Grab persistence.** `POST /media/magic-grab` accepts the original image, provider cutout,
 and source-space subject mask. `AiMediaService.magicGrab` uses only the existing masked-inpaint
 operation—never unmasked image-to-image generation—and composites the result only inside a mildly
