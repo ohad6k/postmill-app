@@ -93,6 +93,13 @@ jobs:
           run_install: false
       - name: Install renderer dependencies
         run: |
+          # ffmpeg lives in Ubuntu's universe component. Enable it once, before the
+          # mirror retry loop, so a retry cannot rewrite the sources after the mirror
+          # fallback. `-n` skips add-apt-repository's own unbounded apt update; the
+          # bounded update below refreshes the index instead.
+          sudo add-apt-repository -n -y universe || \
+            sudo sed -i -E '/^Components:/{/[[:space:]]universe([[:space:]]|$)/!s/$/ universe/;}' \
+              /etc/apt/sources.list.d/ubuntu.sources || true
           ok=0
           for i in 1 2; do
             if [ "$i" = "2" ]; then
@@ -100,8 +107,6 @@ jobs:
               sudo sed -i 's|azure\.archive\.ubuntu\.com|archive.ubuntu.com|g' \
                 /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
             fi
-            sudo add-apt-repository -n -y universe 2>/dev/null || \
-              sudo sed -i 's/^Components: .*$/& universe/' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
             if timeout 300 sudo apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 -o Acquire::Retries=1 update \
               && timeout 900 sudo apt-get -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25 -o Acquire::Retries=1 install -y \
                 ffmpeg libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev build-essential g++ libpixman-1-dev; then
