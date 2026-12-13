@@ -202,6 +202,72 @@ describe('LayoutContext afterRequest — no workspace', () => {
   });
 });
 
+describe('LayoutContext afterRequest — payment required (402)', () => {
+  const make402 = () =>
+    new Response(
+      JSON.stringify({ message: 'Hosted storage limit reached.' }),
+      {
+        status: 402,
+        headers: { 'Content-Type': 'application/json' },
+      }
+    );
+
+  beforeEach(() => {
+    mockDeleteDialog.mockReset();
+    vi.spyOn(window, 'open').mockImplementation(() => null);
+    render(
+      <LayoutContext>
+        <div>child</div>
+      </LayoutContext>
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('opens billing when the user accepts and leaves the body readable for the caller', async () => {
+    mockDeleteDialog.mockResolvedValueOnce(true);
+    const response = make402();
+
+    const result = await capturedAfterRequest(
+      '/files/save-media',
+      { method: 'POST' },
+      response
+    );
+
+    expect(mockDeleteDialog).toHaveBeenCalledWith(
+      'Hosted storage limit reached.',
+      'Move to billing',
+      'Payment Required'
+    );
+    expect(window.open).toHaveBeenCalledWith('/billing', '_blank');
+    // `false` tells the wrapper the prompt was handled; the caller still gets
+    // a settled response and the original body must stay readable.
+    expect(result).toBe(false);
+    await expect(response.json()).resolves.toEqual({
+      message: 'Hosted storage limit reached.',
+    });
+  });
+
+  it('lets the caller handle the 402 when the user dismisses the dialog', async () => {
+    mockDeleteDialog.mockResolvedValueOnce(false);
+    const response = make402();
+
+    const result = await capturedAfterRequest(
+      '/files/save-media',
+      { method: 'POST' },
+      response
+    );
+
+    expect(window.open).not.toHaveBeenCalled();
+    expect(result).toBe(true);
+    await expect(response.json()).resolves.toEqual({
+      message: 'Hosted storage limit reached.',
+    });
+  });
+});
+
 // Social sign-in popup: a `reload` / `onboarding` header arriving inside the
 // popup must be handed to the opener (sso-popup handshake) instead of
 // reloading / navigating the popup itself. window.location is not writable

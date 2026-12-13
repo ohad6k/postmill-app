@@ -70,15 +70,14 @@ export const customFetch = (
         : {}),
     });
 
-    if (
-      !params?.afterRequest ||
-      (await params?.afterRequest?.(url, options, fetchRequest))
-    ) {
-      return fetchRequest;
-    }
+    // `afterRequest` may have already acted on the response (payment dialog,
+    // finish-trial prompt, workspace redirect) and returned false. Returning a
+    // never-settling promise there left every awaiting caller — upload batches,
+    // spinners, disabled submit buttons — stuck until a reload. Always settle:
+    // the response stays readable for the caller, which must check `ok`.
+    await params?.afterRequest?.(url, options, fetchRequest);
 
-    // @ts-ignore
-    return new Promise((res) => {}) as Response;
+    return fetchRequest;
   };
 };
 
