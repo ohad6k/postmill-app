@@ -426,22 +426,40 @@ export function useUppyUploader(props: {
       if (transloaditRef.current.length > 0) {
         // @ts-ignore
         const allRes = result.transloadit[0].results;
-        const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+        // The uploader stamps the folder that was open when each file was
+        // added onto its metadata. Transloadit echoes it back per result, so
+        // use that rather than the folder that happens to be open when the
+        // batch completes.
+        const currentFolderId = folderIdRef.current || undefined;
+        const toSave = uniqBy<{
+          name: string;
+          originalName: string;
+          path: string;
+          order: number;
+          folderId?: string;
+        }>(
           // @ts-ignore
           Object.values(allRes).flatMap((p: any[]) => {
-            return p.flatMap((item) => ({
-              name: item.url.split('/').pop(),
-              originalName: item.name || '',
-              path: item.url,
-              order: +item.user_meta.addedOrder,
-            }));
+            return p.flatMap((item) => {
+              const metaFolderId = item.user_meta?.folderId;
+              return {
+                name: item.url.split('/').pop(),
+                originalName: item.name || '',
+                path: item.url,
+                order: +item.user_meta.addedOrder,
+                folderId:
+                  typeof metaFolderId === 'string'
+                    ? metaFolderId || undefined
+                    : currentFolderId,
+              };
+            });
           }),
           (item) => item.name
         );
 
         const loadAllMedia = (
           await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
+            toSave.map(async ({ name, path, originalName, order, folderId }) => ({
               file: await (
                 await fetchRef.current('/files/save-media', {
                   method: 'POST',
@@ -449,6 +467,11 @@ export function useUppyUploader(props: {
                     name,
                     originalName,
                     path,
+                    // Without the folder the server files the row at the
+                    // library root, so refreshing the open folder never shows
+                    // the completed upload. A root upload omits the field so
+                    // the server keeps its existing root behavior.
+                    ...(folderId ? { folderId } : {}),
                   }),
                 })
               ).json(),
