@@ -439,34 +439,95 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
+        // Each /files/save-media call persists one export on its own. A
+        // non-2xx answer still resolves with a readable JSON error envelope
+        // (a 403 NO_WORKSPACE, an RBAC refusal, a 5xx), so parsing it without
+        // checking `response.ok` would hand that envelope to the host as if it
+        // were media and silently drop the refusal. Keep only confirmed rows
+        // and name every unconfirmed file in a warning instead.
+        const saveResults = await Promise.all(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+
+            if (!response.ok) {
+              return { confirmed: false as const, name };
+            }
+
+            return {
+              confirmed: true as const,
               order,
-            }))
-          )
-        )
+              file: await response.json(),
+            };
+          })
+        );
+
+        const loadAllMedia = saveResults
+          .flatMap((result) => (result.confirmed ? [result] : []))
           .sort((a, b) => {
             return a.order - b.order;
           })
-          .map((p) => p.file);
+          .map((result) => result.file);
+
+        const unconfirmedNames = saveResults.flatMap((result) =>
+          result.confirmed ? [] : [result.name]
+        );
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+        try {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          // Never confirm an empty batch: the host treats the success callback
+          // as proof that the batch reached Files.
+          if (loadAllMedia.length > 0) {
+            callbacksRef.current.onUploadSuccess(loadAllMedia);
+          }
+        } finally {
+          // The warning goes last so a host's per-file success toast cannot
+          // replace it, and it is shown even when the host callback throws.
+          if (unconfirmedNames.length > 0) {
+            const files = unconfirmedNames.join(', ');
+            const params = {
+              files,
+              interpolation: { escapeValue: false },
+            };
+            toastRef.current.show(
+              unconfirmedNames.length < toSave.length
+                ? tRef.current(
+                    'upload_save_unconfirmed_partial',
+                    'Saved {{saved}} of {{total}} files. Could not confirm: {{files}}',
+                    {
+                      ...params,
+                      saved: loadAllMedia.length,
+                      total: toSave.length,
+                    }
+                  )
+                : toSave.length === 1
+                  ? tRef.current(
+                      'upload_save_unconfirmed',
+                      'Could not confirm the uploaded media "{{file}}".',
+                      {
+                        file: files,
+                        interpolation: { escapeValue: false },
+                      }
+                    )
+                  : tRef.current(
+                      'upload_save_unconfirmed_all',
+                      'Could not confirm the uploaded media: {{files}}',
+                      params
+                    ),
+              'warning'
+            );
+          }
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 
