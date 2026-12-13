@@ -820,6 +820,24 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
       // primary success notification only; the single sibling completes with notify:false
       expect(notificationService.notify).toHaveBeenCalledTimes(1);
     });
+
+    // KAN-1706: when a poll-time extra take is refused (e.g. hosted storage quota), the
+    // user gets the primary "ready" notice AND one batch-drop notice naming the loss.
+    it('adds one batch-drop notice after the primary "ready" when a sibling fails', async () => {
+      const { service, notificationService, mediaRepository } = audioCompleteWithExtras();
+      mediaRepository.saveGeneratedMedia
+        .mockResolvedValueOnce({ id: 'media-1', path: '/uploads/org-1/a.mp3' })
+        .mockRejectedValueOnce(new Error('Local storage quota exceeded for this organization'));
+
+      expect(await service.processJob('job-1')).toBe('completed');
+
+      expect(notificationService.notify).toHaveBeenCalledTimes(2);
+      expect(notificationService.notify.mock.calls[0][0].title).toBe('AI audio ready');
+      const dropNotice = notificationService.notify.mock.calls[1][0];
+      expect(dropNotice.title).toContain('1 of 2');
+      expect(dropNotice.message).toContain('1 of 2');
+      expect(dropNotice.message).toContain('Local storage quota exceeded');
+    });
   });
 
   describe('landExtraArtifacts (sync fan-out entry point)', () => {
@@ -882,6 +900,64 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
       await ctx.service.landExtraArtifacts(primary, ['https://cdn.test/a.png', 'https://cdn.test/b.png']);
 
       expect(ctx.aiSettings.createMediaJob).toHaveBeenCalledTimes(2);
+    });
+
+    // KAN-1706: a dropped take used to vanish into a log line — the primary's ready
+    // notice never mentioned it. The batch outcome goes to the user as one in-app
+    // media notice with counts and the redacted reason.
+    it('reports a dropped sibling in one in-app media notice with the batch counts', async () => {
+      const { ctx, primary } = imagePrimary();
+      ctx.mediaRepository.saveGeneratedMedia
+        .mockRejectedValueOnce(new Error('Storage quota exceeded; api_key=sk-live-secret'))
+        .mockResolvedValue({ id: 'media-2', path: '/uploads/org-1/b.png' });
+
+      await ctx.service.landExtraArtifacts(primary, [
+        'https://cdn.test/a.png',
+        'https://cdn.test/b.png',
+        'https://cdn.test/c.png',
+      ]);
+
+      // one aggregate notice for the batch, not one per dropped artifact
+      expect(ctx.notificationService.notify).toHaveBeenCalledTimes(1);
+      const notice = ctx.notificationService.notify.mock.calls[0][0];
+      expect(notice).toMatchObject({
+        orgId: 'org-1',
+        category: 'media',
+        link: '/media/queue?status=failed',
+        channels: { email: false, push: false, inApp: true },
+      });
+      // primary + 2 extras landed, 1 extra dropped → "3 of 4 saved, 1 dropped"
+      expect(notice.title).toContain('1 of 4');
+      expect(notice.message).toContain('3 of 4');
+      expect(notice.message).toContain('Storage quota exceeded');
+      // the reason is redacted before it reaches the user
+      expect(notice.message).toContain('[REDACTED]');
+      expect(notice.message).not.toContain('sk-live-secret');
+    });
+
+    it('stays silent when every extra artifact lands', async () => {
+      const { ctx, primary } = imagePrimary();
+
+      await ctx.service.landExtraArtifacts(primary, ['https://cdn.test/a.png', 'https://cdn.test/b.png']);
+
+      expect(ctx.mediaRepository.saveGeneratedMedia).toHaveBeenCalledTimes(2);
+      expect(ctx.notificationService.notify).not.toHaveBeenCalled();
+    });
+
+    it('counts artifacts beyond the fan-out cap as dropped in the same notice', async () => {
+      const { ctx, primary } = imagePrimary();
+
+      await ctx.service.landExtraArtifacts(
+        primary,
+        Array.from({ length: 10 }, (_, i) => `https://cdn.test/extra-${i}.png`),
+      );
+
+      expect(ctx.aiSettings.createMediaJob).toHaveBeenCalledTimes(8);
+      expect(ctx.notificationService.notify).toHaveBeenCalledTimes(1);
+      const notice = ctx.notificationService.notify.mock.calls[0][0];
+      expect(notice.title).toContain('2 of 11');
+      expect(notice.message).toContain('9 of 11');
+      expect(notice.message).toContain('8 extra artifacts');
     });
   });
 

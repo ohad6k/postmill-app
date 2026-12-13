@@ -71,6 +71,11 @@ optional `targetUserIds`/`targetRoles` filters.
 `notify: false`. Redis and notification errors are best-effort and must not change job completion
 or failure behavior.
 
+The media-job lifecycle also reports a partially landed multi-artifact batch exactly once: siblings
+complete with `notify: false`, and when any of them fails (or the fan-out cap drops the tail) the
+lifecycle sends one in-app `media` notice with the landed/dropped counts, the redacted reason, and a
+`/media/queue?status=failed` link. The primary's own "ready" notice is unchanged.
+
 ## The 10 categories — three lockstep places
 
 Declared order: `post_published`, `post_failed`, `channels`, `comments`, `budget`,

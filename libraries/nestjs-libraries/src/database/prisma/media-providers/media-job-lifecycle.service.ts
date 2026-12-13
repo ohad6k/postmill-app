@@ -373,18 +373,32 @@ export class MediaJobLifecycleService {
     metadata?: MediaArtifactMetadata,
   ): Promise<void> {
     if (!urls.length) return;
-    await this._landExtraArtifacts(primary, urls.slice(0, MAX_EXTRA_ARTIFACTS), metadata);
+    const accepted = urls.slice(0, MAX_EXTRA_ARTIFACTS);
+    const outcome = await this._landExtraArtifacts(primary, accepted, metadata);
+    const overflow = urls.length - accepted.length;
+    // KAN-1706: a dropped take is paid work. Report the batch outcome once instead of
+    // letting it disappear into a log line the user never sees.
+    if (outcome.dropped.length === 0 && overflow === 0) return;
+    await this._notifyBatchOutcome(primary, {
+      // Both entry points only fan out after the primary landed, so it counts too.
+      total: urls.length + 1,
+      landed: outcome.landed + 1,
+      dropped: outcome.dropped,
+      overflow,
+    });
   }
 
   // Land extra artifacts from a single provider job (e.g. a music provider returning multiple
   // takes) as independent sibling jobs, each already completed, so every clip becomes its own
   // File row + render-queue card. Best-effort: a failed sibling is logged and never fails the
-  // primary job's completion.
+  // primary job's completion, but the caller learns about it via the returned outcome.
   private async _landExtraArtifacts(
     primary: AIMediaJob,
     urls: string[],
     metadata?: MediaArtifactMetadata,
-  ): Promise<void> {
+  ): Promise<{ landed: number; dropped: string[] }> {
+    let landed = 0;
+    const dropped: string[] = [];
     for (const url of urls) {
       try {
         const sibling = await this.createPendingJob({
@@ -397,13 +411,56 @@ export class MediaJobLifecycleService {
           version: primary.version,
           inputJson: primary.inputJson,
         });
-        await this.completeJob(sibling, url, metadata, primary.folderId, { notify: false });
+        const ok = await this.completeJob(sibling, url, metadata, primary.folderId, { notify: false });
+        if (ok) {
+          landed++;
+          continue;
+        }
+        // completeJob marked the sibling failed (notify:false) and recorded the
+        // redacted reason on the row — reuse it for the batch notice.
+        const failed = await this.getJob(sibling.id, sibling.organizationId);
+        dropped.push(failed?.error ?? 'storage failed');
       } catch (err) {
         this._logger.warn(
           `Failed to land extra artifact for job ${primary.id}: ${(err as Error).message}`,
         );
+        dropped.push((err as Error).message);
       }
     }
+    return { landed, dropped };
+  }
+
+  // KAN-1706: ONE persistent in-app media notice for a fan-out that lost artifacts —
+  // whether a landing failed (storage/quota/network) or the §6.2 cap skipped the tail of
+  // an oversized batch. Siblings themselves complete with notify:false, so this is the
+  // only user-facing report of the batch.
+  private async _notifyBatchOutcome(
+    primary: AIMediaJob,
+    outcome: { total: number; landed: number; dropped: string[]; overflow: number },
+  ): Promise<void> {
+    const droppedCount = outcome.dropped.length + outcome.overflow;
+    const reasons = Array.from(
+      new Set(outcome.dropped.map((reason) => canonicalTerminalMessage(reason)).filter(Boolean)),
+    );
+    if (outcome.overflow > 0) {
+      reasons.push(`only ${MAX_EXTRA_ARTIFACTS} extra artifacts are stored per generation`);
+    }
+    const reason = reasons.join('; ').slice(0, 300) || 'the artifact could not be stored';
+    await this._notify(
+      primary,
+      'fail',
+      `${droppedCount} of ${outcome.total} AI ${primary.operation} files couldn't be saved`,
+      `Saved ${outcome.landed} of ${outcome.total} to the media library; ${droppedCount} couldn't be stored: ${reason}`,
+      {
+        link: '/media/queue?status=failed',
+        metadata: {
+          landed: outcome.landed,
+          dropped: droppedCount,
+          total: outcome.total,
+          reason,
+        },
+      },
+    );
   }
 
   // Download the artifact (provider URLs expire), land it in tenant storage under the
@@ -917,6 +974,7 @@ export class MediaJobLifecycleService {
     type: 'success' | 'fail',
     subject: string,
     message: string,
+    extra?: { link?: string; metadata?: Record<string, unknown> },
   ): Promise<void> {
     try {
       await this._notificationService.notify({
@@ -924,7 +982,8 @@ export class MediaJobLifecycleService {
         category: 'media',
         title: subject,
         message,
-        metadata: { mediaJobId: job.id, operation: job.operation },
+        ...(extra?.link ? { link: extra.link } : {}),
+        metadata: { mediaJobId: job.id, operation: job.operation, ...extra?.metadata },
         channels: { email: false, push: false, inApp: true },
       });
     } catch (err) {
