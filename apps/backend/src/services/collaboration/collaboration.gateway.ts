@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as http from 'http';
-import * as ws from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 
 interface RoomClients {
-  clients: Set<ws.WebSocket>;
+  clients: Set<WebSocket>;
   ydoc: Y.Doc;
   cleanupTimer?: ReturnType<typeof setTimeout>;
 }
@@ -12,15 +12,15 @@ interface RoomClients {
 @Injectable()
 export class CollaborationGateway {
   private readonly logger = new Logger(CollaborationGateway.name);
-  private wss: ws.Server | null = null;
+  private wss: WebSocketServer | null = null;
   private rooms = new Map<string, RoomClients>();
-  private clientRoom = new WeakMap<ws.WebSocket, string>();
+  private clientRoom = new WeakMap<WebSocket, string>();
 
   initialize(server: http.Server, auth?: (token: string) => Promise<{userId: string; orgId: string} | null>) {
-    this.wss = new ws.Server({ server, path: '/collaboration' });
+    this.wss = new WebSocketServer({ server, path: '/collaboration' });
 
     this.wss.on('connection', (socket, req) => {
-      const url = new URL(req.url || '/', `http://${req.headers.host}`);
+      const url = this._parseHandshakeUrl(req);
       const token = url.searchParams.get('token') || this._extractTokenFromCookie(req);
 
       if (auth) {
@@ -53,7 +53,7 @@ export class CollaborationGateway {
     await new Promise<void>((resolve) => wss.close(() => resolve()));
   }
 
-  private _handleConnection(socket: ws.WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
+  private _handleConnection(socket: WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
       const rawRoom = url.searchParams.get('room') || 'default';
       const roomName = orgId ? `${orgId}:${rawRoom}` : rawRoom;
 
@@ -86,7 +86,7 @@ export class CollaborationGateway {
           Y.applyUpdate(r.ydoc, update);
 
           r.clients.forEach((client) => {
-            if (client !== socket && client.readyState === ws.WebSocket.OPEN) {
+            if (client !== socket && client.readyState === WebSocket.OPEN) {
               client.send(data);
             }
           });
@@ -122,8 +122,23 @@ export class CollaborationGateway {
     const room = this.rooms.get(roomName);
     if (!room) return 0;
     return Array.from(room.clients).filter(
-      (c) => c.readyState === ws.WebSocket.OPEN
+      (c) => c.readyState === WebSocket.OPEN
     ).length;
+  }
+
+  private _parseHandshakeUrl(req: http.IncomingMessage): URL {
+    // Only the path/query string of the handshake request matters here (room
+    // and token). Resolve it against a constant origin: the Host header is
+    // client-controlled and may be malformed or empty, and interpolating it
+    // into `new URL` threw an uncaught ERR_INVALID_URL after the 101 upgrade
+    // (KAN-1702). `req.url` is client input too, so a failed parse falls back
+    // to an empty query instead of escaping the connection listener.
+    try {
+      return new URL(req.url || '/', 'http://localhost');
+    } catch {
+      this.logger.warn('Collaboration: malformed handshake URL; ignoring query string');
+      return new URL('http://localhost/');
+    }
   }
 
   private _extractTokenFromCookie(req: http.IncomingMessage): string | null {
