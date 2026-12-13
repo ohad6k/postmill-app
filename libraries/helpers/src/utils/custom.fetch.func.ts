@@ -26,6 +26,19 @@ export interface Params {
     url: string,
     options: FetchRequestInit
   ) => Promise<FetchRequestInit>;
+  /**
+   * Session/billing chokepoint, run before the response reaches the caller.
+   *
+   * It receives a clone of a failure response, so a handler that reads the
+   * body (the payment dialog shows the server's message) does not consume it
+   * for the caller — the caller still needs it to explain the refusal.
+   *
+   * The boolean result is legacy and no longer withholds the response. A
+   * `false` used to park the caller on a promise that never settled, which
+   * stranded batch work (a Transloadit save-media batch after "Move to
+   * billing" kept the composer locked and never confirmed the rows that did
+   * persist). Callers check `res.ok` instead.
+   */
   afterRequest?: (
     url: string,
     options: FetchRequestInit,
@@ -70,15 +83,30 @@ export const customFetch = (
         : {}),
     });
 
-    if (
-      !params?.afterRequest ||
-      (await params?.afterRequest?.(url, options, fetchRequest))
-    ) {
-      return fetchRequest;
+    if (params?.afterRequest) {
+      // Hand the handler a copy for failures: it may read the body (the billing
+      // dialog shows the server's message) and the caller must still be able to
+      // read the same body to explain the refusal after the dialog closes.
+      // Success responses are left alone — cloning a streamed download would
+      // buffer it in memory.
+      let observed = fetchRequest;
+      if (!fetchRequest.ok) {
+        try {
+          observed = fetchRequest.clone();
+        } catch {
+          // A body that cannot be cloned (already consumed) is still usable by
+          // the handler alone; never let observation break the caller's fetch.
+        }
+      }
+      await params.afterRequest(url, options, observed);
     }
 
-    // @ts-ignore
-    return new Promise((res) => {}) as Response;
+    // Always settle with the response. `afterRequest` may have handled the
+    // refusal (billing/trial dialog, redirect), but withholding the response
+    // used to leave the caller's spinner/lock running forever and stopped a
+    // save-media batch from confirming the rows that did persist. Callers check
+    // `res.ok` and reset; a handled refusal is not an error to swallow silently.
+    return fetchRequest;
   };
 };
 
