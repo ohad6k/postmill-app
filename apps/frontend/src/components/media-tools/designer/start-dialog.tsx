@@ -10,6 +10,7 @@ import { FormatIcon } from './format-icon';
 import { useBrandKit } from './brand-kit-context';
 import type { BulkCreateSource } from './bulk-create-dialog';
 import { defaultDesignName } from './design-name';
+import { readErrorMessage } from './read-error-message';
 
 type StoreApi = ReturnType<typeof import('./designer.store').createDesignerStore>;
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -171,10 +172,13 @@ export const StartDialog: FC<StartDialogProps> = ({ store, fetchFn, onImportSucc
         const form = new FormData();
         form.append('file', file, file.name);
         const res = await fetchFn('/media/designs/import', { method: 'POST', body: form });
-        const data = await res.json().catch(() => null);
         if (!res.ok) {
-          throw new Error(data?.message || translate('designer_import_failed', 'Failed to import the design file'));
+          throw new Error(await readErrorMessage(
+            res,
+            translate('designer_import_failed', 'Failed to import the design file')
+          ));
         }
+        const data = await res.json().catch(() => null);
         store.getState().loadDesign(data.doc, data.id, data.name, null, null, {
           folder: data.folder,
           updatedAt: data.updatedAt,

@@ -1,16 +1,18 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StartDialog } from './start-dialog';
 import { createDesignerStore } from './designer.store';
 
 const brandKit = vi.hoisted(() => ({
   activeBrand: { preferredFormats: [] as string[] },
 }));
+const toastShow = vi.hoisted(() => vi.fn());
 
 vi.mock('./brand-kit-context', () => ({ useBrandKit: () => brandKit }));
 vi.mock('./panels/my-designs-panel', () => ({ MyDesignsPanel: () => null }));
 vi.mock('./panels/templates-panel', () => ({ TemplatesPanel: () => null }));
-vi.mock('@postmill-ai/react/toaster/toaster', () => ({ useToaster: () => ({ show: vi.fn() }) }));
+vi.mock('@postmill-ai/react/toaster/toaster', () => ({ useToaster: () => ({ show: toastShow }) }));
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string, params?: Record<string, unknown>) =>
     Object.entries(params || {}).reduce(
@@ -34,6 +36,25 @@ const renderDialog = (preferredFormats: string[]) => {
   );
   return { store, onDone };
 };
+
+const setFile = (contents: string) => {
+  const input = document.querySelector('input[accept*=".pdesign"]') as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { files: [new File([contents], 'design.pdesign', { type: 'application/zip' })] },
+  });
+};
+
+const throttled = () => ({
+  ok: false,
+  status: 429,
+  json: async () => ({ statusCode: 429, message: 'ThrottlerException: Too Many Requests' }),
+});
+
+beforeEach(() => {
+  toastShow.mockReset();
+  brandKit.activeBrand.preferredFormats = [];
+});
+afterEach(() => cleanup());
 
 describe('StartDialog preferred formats', () => {
   it('preselects known image preferences in saved order and ignores unknown and video ids', () => {
@@ -97,5 +118,34 @@ describe('StartDialog preferred formats', () => {
       width: 1080,
       height: 1920,
     });
+  });
+});
+
+describe('StartDialog design import', () => {
+  it('shows the localized rate-limit notice instead of the throttled framework body', async () => {
+    const fetchFn = vi.fn(async () => throttled() as unknown as Response);
+    render(
+      <StartDialog
+        store={createDesignerStore(1080, 1080)}
+        fetchFn={fetchFn}
+        onImportSuccess={vi.fn()}
+        onBulkCreate={vi.fn()}
+        onDone={vi.fn()}
+      />
+    );
+
+    setFile('design');
+
+    await waitFor(() => expect(toastShow).toHaveBeenCalled());
+    expect(toastShow).not.toHaveBeenCalledWith(
+      expect.stringContaining('ThrottlerException'),
+      expect.anything()
+    );
+    expect(toastShow).toHaveBeenCalledWith(
+      'Too many requests. Please slow down and try again in a moment.',
+      'warning'
+    );
+    expect(fetchFn).toHaveBeenCalledWith('/media/designs/import', expect.objectContaining({ method: 'POST' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });
