@@ -765,7 +765,7 @@ export class MediaJobLifecycleService {
       source: 'stt',
       ...(params.segments ? { segments: params.segments } : {}),
     };
-    return this._writeToTenantStorage({
+    const stored = await this._writeToTenantStorage({
       organizationId: params.organizationId,
       provider: params.provider,
       operation: 'stt',
@@ -774,6 +774,25 @@ export class MediaJobLifecycleService {
       mime: 'text/plain',
       metadata,
     });
+
+    // The transcript is an implicit Files document — the synchronous STT caller
+    // only receives the text, so tell the org it was saved. Best-effort: the
+    // transcript is already stored and a notification failure must not undo it.
+    try {
+      await this._notificationService.notify({
+        orgId: params.organizationId,
+        category: 'media',
+        title: 'Transcript saved to Files',
+        message: 'Your speech-to-text transcript was saved to Files.',
+        link: '/files',
+        metadata: { mediaId: stored.mediaId, source: 'stt', provider: params.provider },
+        channels: { email: false, push: false, inApp: true },
+      });
+    } catch (err) {
+      this._logger.warn(`Transcript notification failed: ${(err as Error).message}`);
+    }
+
+    return stored;
   }
 
   // ── Polling sweep entrypoint (Temporal activity) ──

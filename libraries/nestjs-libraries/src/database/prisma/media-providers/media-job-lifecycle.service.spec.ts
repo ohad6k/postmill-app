@@ -1129,6 +1129,72 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
       }));
       expect(result.mediaId).toBe('media-1');
     });
+
+    it('notifies the org in-app that the transcript was saved to Files', async () => {
+      const { service, orgSettings, notificationService } = makeService();
+      orgSettings.getConfigForProvider.mockResolvedValue({
+        credentials: { apiKey: 'k' },
+        storageProviderId: null,
+        storageRootFolderId: 'root-1',
+        version: 'v1',
+      });
+
+      await service.storeTranscript({
+        organizationId: 'org-1',
+        provider: 'deepgram',
+        text: 'hello world',
+      });
+
+      expect(notificationService.notify).toHaveBeenCalledWith({
+        orgId: 'org-1',
+        category: 'media',
+        title: 'Transcript saved to Files',
+        message: 'Your speech-to-text transcript was saved to Files.',
+        link: '/files',
+        metadata: { mediaId: 'media-1', source: 'stt', provider: 'deepgram' },
+        channels: { email: false, push: false, inApp: true },
+      });
+    });
+
+    it('still returns the stored transcript when the notification fails', async () => {
+      const { service, orgSettings, notificationService } = makeService();
+      orgSettings.getConfigForProvider.mockResolvedValue({
+        credentials: { apiKey: 'k' },
+        storageProviderId: null,
+        storageRootFolderId: 'root-1',
+        version: 'v1',
+      });
+      notificationService.notify.mockRejectedValue(new Error('notifications down'));
+
+      const result = await service.storeTranscript({
+        organizationId: 'org-1',
+        provider: 'deepgram',
+        text: 'hello world',
+      });
+
+      expect(result.mediaId).toBe('media-1');
+    });
+
+    it('does not notify when the transcript could not be stored', async () => {
+      const { service, orgSettings, storageAdapter, notificationService } = makeService();
+      orgSettings.getConfigForProvider.mockResolvedValue({
+        credentials: { apiKey: 'k' },
+        storageProviderId: null,
+        storageRootFolderId: 'root-1',
+        version: 'v1',
+      });
+      storageAdapter.writeBuffer.mockRejectedValue(new Error('storage down'));
+
+      await expect(
+        service.storeTranscript({
+          organizationId: 'org-1',
+          provider: 'deepgram',
+          text: 'hello world',
+        }),
+      ).rejects.toThrow('storage down');
+
+      expect(notificationService.notify).not.toHaveBeenCalled();
+    });
   });
 
   describe('processPendingJobs (polling sweep)', () => {
