@@ -433,6 +433,38 @@ describe('FileManager file deep links', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('opens the linked preview when an ordinary re-render happens before the lookup resolves', async () => {
+    search.fileId = 'f1';
+    window.history.replaceState(null, '', '/files?fileId=f1');
+    let resolveLookup: (value: unknown) => void = () => {};
+    mockFetch.mockImplementation((url: string) => {
+      if (url.startsWith('/files/by-ids')) {
+        return new Promise((resolve) => {
+          resolveLookup = resolve;
+        });
+      }
+      if (url.startsWith('/files/folders')) {
+        return Promise.resolve({ ok: true, json: async () => FOLDERS });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ results: FILES, pages: 1 }) });
+    });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(screen.getByText('alpha.png')).toBeTruthy());
+    expect(mockFetch).toHaveBeenCalledWith('/files/by-ids?ids=f1');
+
+    // Any ordinary render rebuilds `handleFileClick`; that must not cancel the
+    // lookup that is still waiting on the server.
+    fireEvent.click(screen.getByText('Hide folders'));
+    expect(mockOpenModal).not.toHaveBeenCalled();
+
+    resolveLookup({ ok: true, json: async () => ({ results: FILES }) });
+
+    await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(1));
+    expect(window.location.search).toBe('');
+  });
+
   it('ignores a deep link when the grid is not url-synced', async () => {
     search.fileId = 'f1';
     window.history.replaceState(null, '', '/files?fileId=f1');
