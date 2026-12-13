@@ -6,8 +6,10 @@ import { SWRConfig } from 'swr';
 const mockFetch = vi.fn();
 const mockReplace = vi.fn();
 let mockPermissionAllowed = true;
+const mockOpenModal = vi.fn();
 const mockPushState = vi.spyOn(window.history, 'pushState');
 const navigation = { pathname: '/files' };
+const search = { fileId: null as string | null };
 
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string, vars?: Record<string, unknown>) =>
@@ -36,9 +38,13 @@ vi.mock('@postmill-ai/react/toaster/toaster', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
   usePathname: () => navigation.pathname,
+  useSearchParams: () =>
+    new URLSearchParams(
+      search.fileId ? `fileId=${encodeURIComponent(search.fileId)}` : ''
+    ),
 }));
 vi.mock('@postmill-ai/frontend/components/layout/new-modal', () => ({
-  useModals: () => ({ openModal: vi.fn(), closeAll: vi.fn() }),
+  useModals: () => ({ openModal: mockOpenModal, closeAll: vi.fn() }),
   useDecisionModal: () => ({ open: vi.fn().mockResolvedValue(false) }),
 }));
 // The uploader pulls in Uppy, which is heavy and irrelevant here.
@@ -102,7 +108,9 @@ beforeEach(() => {
   mockFetch.mockReset();
   mockReplace.mockReset();
   mockPermissionAllowed = true;
+  mockOpenModal.mockReset();
   mockPushState.mockClear();
+  search.fileId = null;
   window.history.replaceState(null, '', '/files');
   navigation.pathname = '/files';
   respondWith();
@@ -413,6 +421,89 @@ describe('FileManager URL sync', () => {
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1'));
     expect(mockPushState).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('FileManager file deep links', () => {
+  it('opens a linked file even when it is not on the current grid page', async () => {
+    search.fileId = 'f1';
+    window.history.replaceState(null, '', '/files?fileId=f1');
+    mockFetch.mockImplementation((url: string) => {
+      if (url.startsWith('/files/by-ids')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: FILES }) });
+      }
+      if (url.startsWith('/files/folders')) {
+        return Promise.resolve({ ok: true, json: async () => FOLDERS });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ results: [], pages: 1 }) });
+    });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(1));
+    expect(mockFetch).toHaveBeenCalledWith('/files/by-ids?ids=f1');
+    expect(window.location.search).toBe('');
+  });
+
+  it('keeps the lookup alive across an ordinary re-render before it settles', async () => {
+    search.fileId = 'f1';
+    window.history.replaceState(null, '', '/files?fileId=f1');
+    let resolveLookup: (value: unknown) => void = () => {};
+    mockFetch.mockImplementation((url: string) => {
+      if (url.startsWith('/files/by-ids')) {
+        return new Promise((resolve) => {
+          resolveLookup = resolve;
+        });
+      }
+      if (url.startsWith('/files/folders')) {
+        return Promise.resolve({ ok: true, json: async () => FOLDERS });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ results: FILES, pages: 1 }) });
+    });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(screen.getByText('alpha.png')).toBeTruthy());
+    expect(mockFetch).toHaveBeenCalledWith('/files/by-ids?ids=f1');
+
+    // Any ordinary render rebuilds `handleFileClick`; that must not cancel the
+    // lookup that is still waiting on the server.
+    fireEvent.click(screen.getByText('Hide folders'));
+    expect(mockOpenModal).not.toHaveBeenCalled();
+
+    resolveLookup({ ok: true, json: async () => ({ results: FILES }) });
+
+    await waitFor(() => expect(mockOpenModal).toHaveBeenCalledTimes(1));
+    expect(window.location.search).toBe('');
+  });
+
+  it('clears a deep link that resolves to no file without opening a preview', async () => {
+    search.fileId = 'missing';
+    window.history.replaceState(null, '', '/files?fileId=missing');
+    mockFetch.mockImplementation((url: string) => {
+      if (url.startsWith('/files/by-ids')) {
+        return Promise.resolve({ ok: true, json: async () => ({ results: [] }) });
+      }
+      if (url.startsWith('/files/folders')) {
+        return Promise.resolve({ ok: true, json: async () => FOLDERS });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ results: FILES, pages: 1 }) });
+    });
+
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(mockOpenModal).not.toHaveBeenCalled();
+  });
+
+  it('ignores a deep link when the grid is not url-synced', async () => {
+    search.fileId = 'f1';
+    window.history.replaceState(null, '', '/files?fileId=f1');
+    renderManager();
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(mockOpenModal).not.toHaveBeenCalled();
+    expect(mockFetch).not.toHaveBeenCalledWith('/files/by-ids?ids=f1');
   });
 });
 
