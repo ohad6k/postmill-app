@@ -307,6 +307,34 @@ export function useUppyUploader(props: {
       },
     });
 
+    // Files whose batch already completed are no longer active work. Uppy can
+    // keep a successful file around until thumbnail generation finishes, and
+    // failed files stay retryable, so the file map alone cannot tell whether a
+    // batch is still running.
+    const completedFileIds = new Set<string>();
+
+    // Transloadit keeps the composer locked after `complete` while
+    // `/files/save-media` runs. A second batch can be dropped in that window,
+    // so reference-count the in-flight saves instead of having each batch
+    // release the single boolean lock after its own save.
+    let pendingSaves = 0;
+
+    // Release only when this uploader has neither a save in flight nor a
+    // queued/uploading file left. A later batch that is still uploading keeps
+    // the composer locked even after an earlier batch's save has settled.
+    // Errored files stay retryable and must not hold the lock forever.
+    const releaseLockIfIdle = () => {
+      if (pendingSaves > 0) return;
+      if (
+        uppy
+          .getFiles()
+          .some((file) => !file.error && !completedFileIds.has(file.id))
+      ) {
+        return;
+      }
+      setLockedRef.current(false);
+    };
+
     const removeSuccessfulFiles = (fileIds: string[]) => {
       const remove = () => {
         for (const fileId of fileIds) uppy.removeFile(fileId);
@@ -370,6 +398,7 @@ export function useUppyUploader(props: {
     // Set additional metadata when a file is added
     uppy.on('file-added', (file) => {
       setLockedRef.current(true);
+      completedFileIds.delete(file.id);
       uppy.setFileMeta(file.id, {
         addedOrder: fileOrderIndex++, // Track original order for sorting after upload
         // Uppy appends allowed meta fields to the FormData verbatim, so
@@ -377,18 +406,35 @@ export function useUppyUploader(props: {
         folderId: folderIdRef.current ?? '',
       });
     });
+    uppy.on('file-removed', (file) => {
+      completedFileIds.delete(file.id);
+    });
     uppy.on('error', () => {
       if (!preserveFilesOnErrorRef.current) {
-        setTimeout(() => uppy.clear(), 0);
-        setLockedRef.current(false);
+        // Clearing drops the erroring batch; release only once the clear has
+        // happened and no other batch is still uploading or saving.
+        setTimeout(() => {
+          uppy.clear();
+          releaseLockIfIdle();
+        }, 0);
         fileOrderIndex = 0;
+      } else {
+        releaseLockIfIdle();
       }
       callbacksRef.current.onEnd();
     });
     uppy.on('upload-start', () => {
       callbacksRef.current.onStart();
     });
+    // A failed file stays in Uppy so its error row can be shown and retried.
+    // Retrying starts real upload work again, so re-lock the composer even
+    // though `releaseLockIfIdle` released it while only errored files remained.
+    uppy.on('retry-all', () => {
+      setLockedRef.current(true);
+    });
     uppy.on('upload-retry', (file) => {
+      setLockedRef.current(true);
+      completedFileIds.delete(file.id);
       retryingFileIds.add(file.id);
     });
     uppy.on('upload-error', async (file, error, response) => {
@@ -401,6 +447,8 @@ export function useUppyUploader(props: {
       const message = await readXhrErrorMessage(error, response, fallback);
       if (!uppy.getState().files[file.id]) return;
       uppy.setFileState(file.id, { error: message });
+      // The failed file stays retryable; other batches may still be working.
+      releaseLockIfIdle();
       const info = uppy.getState().info;
       const hasErrorInfo = info.some((item) => item.type === 'error');
       uppy.setState({
@@ -413,7 +461,10 @@ export function useUppyUploader(props: {
       callbacksRef.current.onFileUploadError?.(file, message);
     });
     uppy.on('complete', async (result) => {
-      removeSuccessfulFiles([...result.successful].map((file) => file.id));
+      // This batch is done uploading; successful files may linger only until
+      // thumbnails finish, so they no longer hold the composer lock.
+      for (const file of result.successful) completedFileIds.add(file.id);
+      removeSuccessfulFiles(result.successful.map((file) => file.id));
 
       callbacksRef.current.onEnd();
       // Sort results by original add order to maintain file sequence
@@ -439,40 +490,47 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+        pendingSaves += 1;
+        try {
+          const loadAllMedia = (
+            await Promise.all(
+              toSave.map(async ({ name, path, originalName, order }) => ({
+                file: await (
+                  await fetchRef.current('/files/save-media', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      name,
+                      originalName,
+                      path,
+                    }),
+                  })
+                ).json(),
+                order,
+              }))
+            )
           )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
-          })
-          .map((p) => p.file);
+            .sort((a, b) => {
+              return a.order - b.order;
+            })
+            .map((p) => p.file);
 
-        setLockedRef.current(false);
-        fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          // Attach this batch's media before releasing the lock. If another
+          // batch is still queued or saving, the lock stays held for it.
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          callbacksRef.current.onUploadSuccess(loadAllMedia);
+        } finally {
+          pendingSaves -= 1;
+          fileOrderIndex = 0;
+          releaseLockIfIdle();
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
         return;
       }
 
-      setLockedRef.current(false);
       fileOrderIndex = 0;
       callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
+      releaseLockIfIdle();
     });
     uppy.on('upload-success', (file, response) => {
       // @ts-ignore
@@ -486,9 +544,12 @@ export function useUppyUploader(props: {
       });
       if (transloaditRef.current.length === 0) {
         callbacksRef.current.onFileUploadSuccess?.(response.body, file);
-        // Uppy's single-file retryUpload does not emit `complete`.
-        if (preserveFilesOnErrorRef.current && retryingFileIds.delete(file.id)) {
-          removeSuccessfulFiles([file.id]);
+        // Uppy's single-file retryUpload does not emit `complete`, so this is
+        // the only place the retried file can settle and release its lock.
+        if (retryingFileIds.delete(file.id)) {
+          completedFileIds.add(file.id);
+          if (preserveFilesOnErrorRef.current) removeSuccessfulFiles([file.id]);
+          releaseLockIfIdle();
         }
       }
     });
