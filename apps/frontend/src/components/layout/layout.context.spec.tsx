@@ -173,6 +173,30 @@ describe('LayoutContext afterRequest — payment required', () => {
     );
     await expect(response.json()).resolves.toEqual(body);
   });
+
+  it('leaves the 402 body readable for the caller after Move to billing', async () => {
+    mockDeleteDialog.mockResolvedValue(true);
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const response = new Response(
+      JSON.stringify({ message: 'Your plan has reached its storage limit.' }),
+      { status: 402, headers: { 'Content-Type': 'application/json' } }
+    );
+
+    const result = await capturedAfterRequest(
+      '/files/save-media',
+      { method: 'POST' },
+      response
+    );
+
+    // `false` still means the dialog handled the response, but the caller now
+    // receives it settled and must be able to read the server's reason.
+    expect(result).toBe(false);
+    expect(open).toHaveBeenCalledWith('/billing', '_blank');
+    expect(response.bodyUsed).toBe(false);
+    await expect(response.json()).resolves.toEqual({
+      message: 'Your plan has reached its storage limit.',
+    });
+  });
 });
 
 describe('LayoutContext afterRequest — no workspace', () => {

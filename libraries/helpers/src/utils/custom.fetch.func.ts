@@ -26,6 +26,12 @@ export interface Params {
     url: string,
     options: FetchRequestInit
   ) => Promise<FetchRequestInit>;
+  /**
+   * Observes each response before it is handed to the caller. Returning false
+   * means "handled" (payment/trial dialog, redirect); it does not withhold the
+   * response — callers still receive it settled so they can reset their UI.
+   * Clone the response before reading a body that the caller may need.
+   */
   afterRequest?: (
     url: string,
     options: FetchRequestInit,
@@ -70,15 +76,15 @@ export const customFetch = (
         : {}),
     });
 
-    if (
-      !params?.afterRequest ||
-      (await params?.afterRequest?.(url, options, fetchRequest))
-    ) {
-      return fetchRequest;
-    }
-
-    // @ts-ignore
-    return new Promise((res) => {}) as Response;
+    // `afterRequest` may already have acted on the response (402 payment
+    // dialog, 406 finish-trial dialog, workspace redirect) and returns false to
+    // mean "handled". The caller still needs a settled promise so it can clear
+    // its in-progress UI; returning a never-settling promise left composer
+    // locks and ordering state stuck until the user cancelled or reloaded the
+    // original tab. Hand back the response instead; handlers must clone before
+    // reading the body.
+    await params?.afterRequest?.(url, options, fetchRequest);
+    return fetchRequest;
   };
 };
 
