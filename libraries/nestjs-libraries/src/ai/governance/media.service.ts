@@ -28,6 +28,7 @@ import {
   MediaProviderCapabilities,
   MediaGenerationResult,
 } from '@postmill-ai/nestjs-libraries/media/media-provider-adapter.interface';
+import type { IStorageAdapter } from '@postmill-ai/nestjs-libraries/upload/upload.interface';
 import type { MediaGenerateOptions, OutpaintMode } from '@postmill-ai/provider-kernel';
 import { buildOutpaintPrompt } from '@postmill-ai/provider-kernel';
 // Type-only imports: SlideService/CaptionService both inject back into this AI module
@@ -750,16 +751,37 @@ export class AiMediaService {
     const { bytes, ext, mime } = await readValidatedImageSource(url);
     const path = await adapter.writeBuffer(bytes, mime);
     const fileName = `${namePrefix}-${Date.now()}.${ext}`;
-    const saved = await this._fileService.saveFile(
-      orgId,
-      fileName,
-      path,
-      fileName,
-      undefined,
-      undefined,
-      { internal: options.internal },
-    );
+    let saved: Awaited<ReturnType<FileService['saveFile']>>;
+    try {
+      saved = await this._fileService.saveFile(
+        orgId,
+        fileName,
+        path,
+        fileName,
+        undefined,
+        undefined,
+        { internal: options.internal },
+      );
+    } catch (err) {
+      // `saveFile` runs the hosted-quota gate while inserting the row, so it can
+      // refuse after the bytes are already in tenant storage. Nothing references
+      // the object at that point: remove it so it does not silently consume the
+      // org's quota (and so a save-failure notice that says nothing was kept is
+      // accurate). Cleanup is warn-only and never masks the original refusal.
+      await this._discardOrphanedObject(adapter, path);
+      throw err;
+    }
     return { id: saved.id, path: saved.path, name: saved.name };
+  }
+
+  private async _discardOrphanedObject(adapter: IStorageAdapter, path: string): Promise<void> {
+    try {
+      await adapter.removeFile(path);
+    } catch (cleanupErr) {
+      this._logger.warn(
+        `Could not remove orphaned object ${path}: ${(cleanupErr as Error)?.message}`,
+      );
+    }
   }
 
   async listVoicesCached(

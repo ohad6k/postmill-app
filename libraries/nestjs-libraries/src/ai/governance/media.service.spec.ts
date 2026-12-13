@@ -923,12 +923,13 @@ describe('AiMediaService', () => {
   describe('saveUrlToFile image validation', () => {
     const configureStorage = (service: AiMediaService) => {
       const writeBuffer = vi.fn().mockResolvedValue('/uploads/org/image.png');
+      const removeFile = vi.fn().mockResolvedValue(undefined);
       const saveFile = vi.fn().mockResolvedValue({ id: 'image-file', path: '/uploads/org/image.png', name: 'image.png' });
       (service as any)._storageService = {
-        getLocalAdapterForOrg: vi.fn().mockResolvedValue({ writeBuffer }),
+        getLocalAdapterForOrg: vi.fn().mockResolvedValue({ writeBuffer, removeFile }),
       };
       (service as any)._fileService = { saveFile };
-      return { writeBuffer, saveFile };
+      return { writeBuffer, removeFile, saveFile };
     };
 
     it('rejects an HTML response instead of storing it as a PNG', async () => {
@@ -983,6 +984,51 @@ describe('AiMediaService', () => {
       );
 
       expect(saveFile.mock.calls[0][6]).toEqual({ internal: 'design-asset' });
+    });
+
+    it('removes the written object when the file-row write is refused, then rethrows', async () => {
+      const service = bareService();
+      const { writeBuffer, removeFile, saveFile } = configureStorage(service);
+      const refusal = new Error('Storage quota exceeded');
+      saveFile.mockRejectedValue(refusal);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+      await expect(service.saveUrlToFile(
+        'org-1', `data:image/png;base64,${png.toString('base64')}`, 'generated'
+      )).rejects.toBe(refusal);
+
+      expect(writeBuffer).toHaveBeenCalledOnce();
+      expect(removeFile).toHaveBeenCalledOnce();
+      expect(removeFile).toHaveBeenCalledWith('/uploads/org/image.png');
+    });
+
+    it('still rethrows the original refusal when orphan cleanup fails', async () => {
+      const service = bareService();
+      const { removeFile, saveFile } = configureStorage(service);
+      const refusal = new Error('Storage quota exceeded');
+      saveFile.mockRejectedValue(refusal);
+      removeFile.mockRejectedValue(new Error('bucket unavailable'));
+      const warn = vi.spyOn((service as any)._logger, 'warn').mockImplementation(() => {});
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+      await expect(service.saveUrlToFile(
+        'org-1', `data:image/png;base64,${png.toString('base64')}`, 'generated'
+      )).rejects.toBe(refusal);
+
+      expect(removeFile).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('/uploads/org/image.png'));
+    });
+
+    it('keeps the written object when the file row is persisted', async () => {
+      const service = bareService();
+      const { removeFile } = configureStorage(service);
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+      await service.saveUrlToFile(
+        'org-1', `data:image/png;base64,${png.toString('base64')}`, 'generated'
+      );
+
+      expect(removeFile).not.toHaveBeenCalled();
     });
   });
 
