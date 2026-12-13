@@ -29,6 +29,7 @@ import { isDev } from '@postmill-ai/helpers/utils/is.dev';
 import { CollaborationGateway } from './services/collaboration/collaboration.gateway';
 import { AiDesignerGateway } from './api/gateways/ai-designer.gateway';
 import { AuthContextResolver } from '@postmill-ai/nestjs-libraries/auth/auth-context.resolver';
+import { resolveCollaborationAuth } from './services/collaboration/collaboration.auth';
 import { createGracefulShutdown } from './services/graceful-shutdown';
 import { shouldExitOnParentDeath } from './services/parent-process-guard';
 import { CORS_EXPOSED_HEADERS } from './cors.config';
@@ -231,13 +232,11 @@ async function start() {
     const server = app.getHttpServer();
     const collabGateway = app.get(CollaborationGateway);
     const authContextResolver = app.get(AuthContextResolver);
-    collabGateway.initialize(server, async (token: string) => {
+    collabGateway.initialize(server, (token: string) => {
       // Resolve through the same service as HTTP auth: it rejects a missing,
       // malformed or expired JWT and an account that is missing or deactivated,
       // and only returns an org the user is an active member of.
-      const result = await authContextResolver.resolve({ jwt: token });
-      if (!result.ok) return null;
-      return { userId: result.context.user.id, orgId: result.context.org.id };
+      return resolveCollaborationAuth(authContextResolver, token);
     });
 
     Logger.log(`🚀 Backend is running on: http://localhost:${port}`);
