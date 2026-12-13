@@ -572,7 +572,7 @@ describe('SocialCommentsService — controller-moved logic', () => {
       };
       syncRepository = {
         getActiveCommentIds: vi.fn().mockResolvedValue([
-          { id: 'stored-comment', platformCommentId: 'platform-old' },
+          { id: 'stored-comment', platformCommentId: 'platform-old', parentPlatformCommentId: null },
         ]),
         softDeleteCommentsByIds: vi.fn().mockResolvedValue({ count: 1 }),
         countComments: vi.fn().mockResolvedValue(0),
@@ -639,6 +639,45 @@ describe('SocialCommentsService — controller-moved logic', () => {
       expect(syncRepository.softDeleteCommentsByIds).toHaveBeenCalledWith(
         ['stored-comment'],
         'org-1',
+      );
+    });
+
+    it('keeps a locally posted reply that a top-level-only sweep does not return', async () => {
+      // Hashnode's post.comments lists top-level comments only. The reply we
+      // posted (own row, parent id set) is live on the platform but absent from
+      // this sweep, so reconciliation must not treat it as deleted.
+      provider.fetchComments.mockResolvedValue({
+        comments: [
+          {
+            platformCommentId: 'platform-current',
+            author: { id: 'author-1', name: 'Author' },
+            content: 'still here',
+            createdAt: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      });
+      syncRepository.getActiveCommentIds.mockResolvedValue([
+        {
+          id: 'stored-top-level-removed',
+          platformCommentId: 'platform-old',
+          parentPlatformCommentId: null,
+        },
+        {
+          id: 'stored-own-reply',
+          platformCommentId: 'platform-reply',
+          parentPlatformCommentId: 'platform-current',
+        },
+      ]);
+
+      await syncService.syncComments('org-1', post);
+
+      expect(syncRepository.softDeleteCommentsByIds).toHaveBeenCalledWith(
+        ['stored-top-level-removed'],
+        'org-1',
+      );
+      expect(syncRepository.softDeleteCommentsByIds).not.toHaveBeenCalledWith(
+        expect.arrayContaining(['stored-own-reply']),
+        expect.anything(),
       );
     });
 

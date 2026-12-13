@@ -270,10 +270,13 @@ export class SocialCommentsRepository {
     });
   }
 
+  // Returns `parentPlatformCommentId` so the reconciler can tell a top-level
+  // comment (reconcilable) from a reply (not reconcilable from a top-level-only
+  // sweep).
   getActiveCommentIds(postId: string, orgId: string) {
     return this._socialComment.model.socialComment.findMany({
       where: { postId, deletedAt: null, post: { organizationId: orgId, deletedAt: null } },
-      select: { id: true, platformCommentId: true },
+      select: { id: true, platformCommentId: true, parentPlatformCommentId: true },
     });
   }
 
