@@ -752,7 +752,10 @@ export class MediaJobLifecycleService {
   }
 
   // §11.1: STT output is a transcript document under documents/ with the source and
-  // segments captured in Media.metadata.
+  // segments captured in Media.metadata. Only explicit callers persist (see
+  // AiMediaService.speechToText); because the sync STT call can return after the user
+  // has navigated away, storing one leaves a persistent in-app notice pointing at
+  // Files — the sync path has no lifecycle completion that would otherwise notify.
   async storeTranscript(params: {
     organizationId: string;
     provider: string;
@@ -765,7 +768,7 @@ export class MediaJobLifecycleService {
       source: 'stt',
       ...(params.segments ? { segments: params.segments } : {}),
     };
-    return this._writeToTenantStorage({
+    const stored = await this._writeToTenantStorage({
       organizationId: params.organizationId,
       provider: params.provider,
       operation: 'stt',
@@ -774,6 +777,32 @@ export class MediaJobLifecycleService {
       mime: 'text/plain',
       metadata,
     });
+
+    // The synchronous request may have returned after the user navigated away, so a
+    // stored transcript must not be left as a silent Files entry. Delivery is
+    // best-effort: a notification failure never loses the already-stored transcript.
+    try {
+      await this._notificationService.notify({
+        orgId: params.organizationId,
+        category: 'media',
+        title: 'Transcript ready',
+        message: 'Your transcript was saved to Files.',
+        link: '/files',
+        metadata: {
+          mediaId: stored.mediaId,
+          path: stored.path,
+          provider: params.provider,
+          operation: 'stt',
+        },
+        channels: { email: false, push: false, inApp: true },
+      });
+    } catch (err) {
+      this._logger.warn(
+        `Transcript notification failed (non-fatal): ${(err as Error).message}`,
+      );
+    }
+
+    return stored;
   }
 
   // ── Polling sweep entrypoint (Temporal activity) ──

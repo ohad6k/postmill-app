@@ -1129,6 +1129,56 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
       }));
       expect(result.mediaId).toBe('media-1');
     });
+
+    it('records a persistent in-app notice that the transcript is in Files', async () => {
+      const { service, orgSettings, notificationService } = makeService();
+      orgSettings.getConfigForProvider.mockResolvedValue({
+        credentials: { apiKey: 'k' },
+        storageProviderId: null,
+        storageRootFolderId: 'root-1',
+        version: 'v1',
+      });
+
+      await service.storeTranscript({
+        organizationId: 'org-1',
+        provider: 'deepgram',
+        text: 'hello world',
+      });
+
+      expect(notificationService.notify).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: 'org-1',
+          category: 'media',
+          title: 'Transcript ready',
+          link: '/files',
+          metadata: expect.objectContaining({
+            mediaId: 'media-1',
+            provider: 'deepgram',
+            operation: 'stt',
+          }),
+          channels: { email: false, push: false, inApp: true },
+        }),
+      );
+    });
+
+    it('still returns the stored document when the notice cannot be sent', async () => {
+      const { service, orgSettings, notificationService } = makeService();
+      orgSettings.getConfigForProvider.mockResolvedValue({
+        credentials: { apiKey: 'k' },
+        storageProviderId: null,
+        storageRootFolderId: 'root-1',
+        version: 'v1',
+      });
+      notificationService.notify.mockRejectedValue(new Error('push down'));
+
+      const result = await service.storeTranscript({
+        organizationId: 'org-1',
+        provider: 'deepgram',
+        text: 'hello world',
+      });
+
+      expect(result.mediaId).toBe('media-1');
+    });
   });
 
   describe('processPendingJobs (polling sweep)', () => {

@@ -7,6 +7,12 @@ vi.mock('@postmill-ai/nestjs-libraries/redis/redis.service', () => ({
   ioRedis: { get: vi.fn(), set: vi.fn(), keys: vi.fn(), del: vi.fn() },
 }));
 
+// The speech-to-text route fetches the caller's audio URL through safeFetch.
+const { mockSafeFetch } = vi.hoisted(() => ({ mockSafeFetch: vi.fn() }));
+vi.mock('@postmill-ai/nestjs-libraries/dtos/webhooks/safe.fetch', () => ({
+  safeFetch: mockSafeFetch,
+}));
+
 import { BadRequestException, HttpStatus } from '@nestjs/common';
 import { MediaController } from './media.controller';
 // Import from the SAME module the controller catches against so `instanceof` holds.
@@ -466,6 +472,26 @@ describe('MediaController — Designer AI-media routes', () => {
         status: HttpStatus.BAD_REQUEST,
       });
       expect(aiMediaService.listGenerationProviders).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('speech-to-text', () => {
+    it('asks the service to persist the transcript document for an explicit request', async () => {
+      const { controller, aiMediaService } = build();
+      aiMediaService.speechToText = vi.fn().mockResolvedValue('hello');
+      mockSafeFetch.mockReset();
+      mockSafeFetch.mockResolvedValue({
+        ok: true,
+        arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer,
+      });
+
+      const res = await controller.speechToText(org, 'https://cdn.example.com/a.mp3');
+
+      expect(res).toEqual({ text: 'hello' });
+      expect(aiMediaService.speechToText).toHaveBeenCalledWith(expect.any(Buffer), {
+        orgId: 'org-1',
+        persistTranscript: true,
+      });
     });
   });
 

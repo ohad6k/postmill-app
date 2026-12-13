@@ -701,7 +701,12 @@ export class MediaController {
       throw new HttpException('Could not fetch audio for transcription', 400);
     }
     const arrayBuffer = await res.arrayBuffer();
-    const text = await this._aiMediaService.speechToText(Buffer.from(arrayBuffer), { orgId: org.id });
+    const text = await this._aiMediaService.speechToText(Buffer.from(arrayBuffer), {
+      orgId: org.id,
+      // An explicit transcribe request also files the transcript under documents/;
+      // storing it emits a persistent "ready in Files" notice (see storeTranscript).
+      persistTranscript: true,
+    });
     return { text };
   }
 

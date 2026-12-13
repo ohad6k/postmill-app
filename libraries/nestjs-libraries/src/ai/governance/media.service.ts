@@ -1434,7 +1434,7 @@ export class AiMediaService {
 
   async speechToText(
     audio: Buffer,
-    options?: { orgId?: string; userId?: string },
+    options?: { orgId?: string; userId?: string; persistTranscript?: boolean },
   ): Promise<string> {
     const candidates = await this._resolveForOperation(options?.orgId, 'stt');
 
@@ -1454,8 +1454,12 @@ export class AiMediaService {
           userId: options?.userId,
         });
 
-        // §11.1: persist the transcript as a document under documents/ (best-effort).
-        if (options?.orgId && this._lifecycle) {
+        // §11.1: persist the transcript as a document under documents/ only when the
+        // caller explicitly asks for it. Sync STT is also used by auto-caption and by
+        // transient transcription calls; filing a transcript for those litters Files
+        // with a document the user never requested. Explicit callers opt in, and
+        // storeTranscript emits a persistent notice so leaving early is harmless.
+        if (options?.persistTranscript && options.orgId && this._lifecycle) {
           try {
             await this._lifecycle.storeTranscript({
               organizationId: options.orgId,
@@ -1510,8 +1514,10 @@ export class AiMediaService {
       }
     }
 
-    // Fallback: use plain STT and split heuristically by duration if word timestamps unavailable.
-    const text = await this.speechToText(audio, options);
+    // Fallback: use plain STT and split heuristically by duration if word timestamps
+    // unavailable. This path serves caption generation (and other word-timing callers),
+    // not a request for a transcript file, so it must never persist the result.
+    const text = await this.speechToText(audio, { ...options, persistTranscript: false });
     const words = text.split(/\s+/).filter(Boolean).map((word, i, arr) => ({
       word,
       start: i / arr.length,
