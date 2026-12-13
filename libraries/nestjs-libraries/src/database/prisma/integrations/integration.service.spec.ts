@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IntegrationService } from './integration.service';
+import { getVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 import {
   inngest,
   isInngestEnabled,
@@ -561,5 +562,51 @@ describe('IntegrationService published-post import enqueue', () => {
     vi.mocked(inngest.send).mockRejectedValue(new Error('queue unavailable'));
 
     await expect(connect(service)).resolves.toEqual({ id: 'int-1' });
+  });
+});
+
+describe('IntegrationService.getMentionsForQuery', () => {
+  it('runs the live mention lookup inside the channel VPN dispatcher', async () => {
+    const integrationRow = {
+      id: 'integration-1',
+      organizationId: 'org-1',
+      providerIdentifier: 'x',
+      providerConfigId: null,
+    };
+    const repository = {
+      getIntegrationById: vi.fn().mockResolvedValue(integrationRow),
+      getMentions: vi.fn().mockResolvedValue([]),
+      insertMentions: vi.fn(),
+    } as any;
+    const dispatcher = { id: 'vpn' } as any;
+    const channelEgress = { resolve: vi.fn().mockResolvedValue(dispatcher) };
+    const integrationManager = {
+      callTool: vi.fn().mockImplementation(() => {
+        expect(getVpnDispatcher()).toBe(dispatcher);
+        return Promise.resolve([]);
+      }),
+    } as any;
+    const service = new IntegrationService(
+      repository,
+      {} as any,
+      integrationManager,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      channelEgress as any
+    );
+
+    await service.getMentionsForQuery('org-1', 'integration-1', 'dan');
+
+    expect(channelEgress.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'integration-1', providerIdentifier: 'x' })
+    );
+    expect(integrationManager.callTool).toHaveBeenCalledWith(
+      'org-1',
+      'integration-1',
+      'mention',
+      { query: 'dan' }
+    );
   });
 });

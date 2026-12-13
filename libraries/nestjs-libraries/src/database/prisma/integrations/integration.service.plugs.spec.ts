@@ -13,6 +13,7 @@ vi.mock('@postmill-ai/nestjs-libraries/database/prisma/storage/storage.service',
 }));
 
 import { IntegrationService } from './integration.service';
+import { getVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 import {
   clearAllCredentials,
   getOrgCredential,
@@ -44,6 +45,7 @@ describe('IntegrationService — plug credential cache warming (v3.7.1 §4.6)', 
   let integrationManager: any;
   let callOrder: string[];
   let observedAppKey: string | undefined;
+  let channelEgress: { resolve: ReturnType<typeof vi.fn> };
 
   // The plug method a provider would expose — reads its app key from the org credential cache,
   // exactly like x.provider's autoRepostPost / repostPostUsers do.
@@ -65,6 +67,7 @@ describe('IntegrationService — plug credential cache warming (v3.7.1 §4.6)', 
     observedAppKey = undefined;
     plugMethod.mockClear();
 
+    channelEgress = { resolve: vi.fn().mockResolvedValue(undefined) };
     integrationManager = {
       getSocialIntegration: vi.fn().mockReturnValue(mockProvider),
       getInternalPlugs: vi.fn().mockReturnValue({
@@ -105,7 +108,9 @@ describe('IntegrationService — plug credential cache warming (v3.7.1 §4.6)', 
       integrationManager as any,
       {} as any, // NotificationService (unused here)
       {} as any, // RefreshIntegrationService (unused here)
-      {} as any, // (placeholder — unused in spec)
+      {} as any, // StorageService (unused here)
+      {} as any, // AuditService (unused here)
+      channelEgress as any,
     );
   });
 
@@ -126,6 +131,31 @@ describe('IntegrationService — plug credential cache warming (v3.7.1 §4.6)', 
       // The plug saw the DB-backed app key, not an empty string from a cold cache.
       expect(observedAppKey).toBe(REAL_APP_KEY);
     });
+
+    it('runs the plug inside the channel VPN dispatcher', async () => {
+      const dispatcher = { id: 'vpn' } as any;
+      channelEgress.resolve.mockResolvedValue(dispatcher);
+      plugMethod.mockImplementationOnce(() => {
+        expect(getVpnDispatcher()).toBe(dispatcher);
+        return true;
+      });
+
+      await service.processPlugs({
+        plugId: 'plug-1',
+        postId: 'post-1',
+        delay: 0,
+        totalRuns: 1,
+        currentRun: 1,
+      });
+
+      expect(channelEgress.resolve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'integration-1',
+          providerIdentifier: PROVIDER,
+        })
+      );
+      expect(plugMethod).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('processInternalPlug', () => {
@@ -143,6 +173,33 @@ describe('IntegrationService — plug credential cache warming (v3.7.1 §4.6)', 
       expect(integrationManager.getClientInformation).toHaveBeenCalledWith(PROVIDER, ORG_ID);
       expect(callOrder).toEqual(['warm', 'plug']);
       expect(observedAppKey).toBe(REAL_APP_KEY);
+    });
+
+    it('runs the internal plug inside the channel VPN dispatcher', async () => {
+      const dispatcher = { id: 'vpn' } as any;
+      channelEgress.resolve.mockResolvedValue(dispatcher);
+      plugMethod.mockImplementationOnce(() => {
+        expect(getVpnDispatcher()).toBe(dispatcher);
+        return true;
+      });
+
+      await service.processInternalPlug({
+        post: 'post-1',
+        originalIntegration: 'integration-0',
+        integration: 'integration-1',
+        plugName: 'repost',
+        orgId: ORG_ID,
+        delay: 0,
+        information: {},
+      });
+
+      expect(channelEgress.resolve).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'integration-1',
+          providerIdentifier: PROVIDER,
+        })
+      );
+      expect(plugMethod).toHaveBeenCalledTimes(1);
     });
   });
 });

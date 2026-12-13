@@ -24,6 +24,8 @@ import { NotificationService } from '@postmill-ai/nestjs-libraries/database/pris
 import { AnalyticsService } from '@postmill-ai/nestjs-libraries/analytics/analytics.service';
 import { getRetentionDays } from '@postmill-ai/nestjs-libraries/analytics/analytics-aggregation';
 import { stripHtmlTags } from '@postmill-ai/helpers/utils/strip.tags';
+import { ChannelEgressService } from '@postmill-ai/nestjs-libraries/vpn/channel-egress.service';
+import { runWithVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 dayjs.extend(isoWeek);
 
@@ -89,7 +91,25 @@ export class AnalyticsActivity {
     private readonly _resolution: ProviderResolutionService,
     private readonly _emailLogService: EmailLogService,
     private readonly _notificationService: NotificationService,
+    private readonly _channelEgressService: ChannelEgressService,
   ) {}
+
+  // Snapshot and backfill jobs run outside publish, but still call the provider
+  // API. Scope each call to the channel's VPN exit when one is configured;
+  // non-VPN channels resolve to `undefined` and keep direct egress.
+  private async _withChannelEgress<T>(
+    integration: {
+      organizationId: string;
+      providerIdentifier: string;
+      providerConfigId?: string | null;
+    },
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const dispatcher = await this._channelEgressService.resolve(
+      integration as Integration
+    );
+    return runWithVpnDispatcher(dispatcher, fn);
+  }
 
   async getAllOrganizationIds(): Promise<string[]> {
     const orgs = await this._organizationService.getAllIds();
@@ -185,11 +205,13 @@ export class AnalyticsActivity {
         ).catch(() => undefined)
       );
 
-      const data = await provider.analytics(
-        integration.internalId,
-        token,
-        daysBack,
-        clientInformation
+      const data = await this._withChannelEgress(integration, () =>
+        provider.analytics!(
+          integration.internalId,
+          token,
+          daysBack,
+          clientInformation
+        )
       );
 
       for (const entry of data) {
@@ -291,12 +313,14 @@ export class AnalyticsActivity {
           ).catch(() => undefined)
         );
 
-        const data = await provider.postAnalytics(
-          post.integration.internalId,
-          token,
-          post.releaseId,
-          2,
-          clientInformation
+        const data = await this._withChannelEgress(post.integration, () =>
+          provider.postAnalytics!(
+            post.integration.internalId,
+            token,
+            post.releaseId,
+            2,
+            clientInformation
+          )
         );
 
         for (const entry of data) {
@@ -647,7 +671,9 @@ export class AnalyticsActivity {
         ).catch(() => undefined)
       );
 
-      const data = await provider.analytics(integration.internalId, token, 90, clientInformation);
+      const data = await this._withChannelEgress(integration, () =>
+        provider.analytics!(integration.internalId, token, 90, clientInformation)
+      );
 
       for (const entry of data) {
         const canonical = normalizeMetric(

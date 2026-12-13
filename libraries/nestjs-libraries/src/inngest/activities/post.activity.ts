@@ -112,6 +112,18 @@ export class PostActivity {
     return this._channelEgressService.resolve(integration);
   }
 
+  // Out-of-publish provider calls (thread/first comments, published-post
+  // imports) make API requests too, so they must run inside the same per-channel
+  // dispatcher as publish — otherwise a VPN-pinned channel leaks the server IP.
+  // Non-VPN channels resolve to `undefined` and keep direct egress.
+  private async _withChannelEgress<T>(
+    integration: Integration,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const dispatcher = await this._resolveVpnDispatcher(integration);
+    return runWithVpnDispatcher(dispatcher, fn);
+  }
+
   async getIntegrationById(orgId: string, id: string) {
     return this._integrationService.getIntegrationById(orgId, id);
   }
@@ -153,13 +165,15 @@ export class PostActivity {
           integration.providerConfigId
         ).catch(() => undefined)
       );
-      const posts = await provider.listPublishedPosts(
-        integration.internalId,
-        token,
-        dayjs().subtract(30, 'day').toDate(),
-        50,
-        integration,
-        clientInformation
+      const posts = await this._withChannelEgress(integration, () =>
+        provider.listPublishedPosts!(
+          integration.internalId,
+          token,
+          dayjs().subtract(30, 'day').toDate(),
+          50,
+          integration,
+          clientInformation
+        )
       );
       const result = await this._postsRepository.importPublishedPosts(
         integration.organizationId,
@@ -401,14 +415,16 @@ export class PostActivity {
     // that can't do polls.
     this._assertPollSupported(integration.providerIdentifier, commentPayload);
 
-    return getIntegration.comment(
-      integration.internalId,
-      postId,
-      lastPostId,
-      integration.token,
-      commentPayload,
-      integration,
-      clientInformation
+    return this._withChannelEgress(integration, () =>
+      getIntegration.comment(
+        integration.internalId,
+        postId,
+        lastPostId,
+        integration.token,
+        commentPayload,
+        integration,
+        clientInformation
+      )
     );
   }
 
@@ -433,31 +449,33 @@ export class PostActivity {
       integration.providerConfigId
     ).catch(() => undefined);
 
-    return getIntegration.comment(
-      integration.internalId,
-      postId,
-      undefined,
-      integration.token,
-      [
-        {
-          id: makeId(10),
-          message: stripHtmlValidation(
-            getIntegration.editor,
-            firstComment,
-            true,
-            false,
-            !/<\/?[a-z][\s\S]*>/i.test(firstComment),
-            getIntegration.mentionFormat
-          ),
-          // Providers whose comments need the original post's targeting (e.g.
-          // Discord's settings.channel for the thread's parent channel) must
-          // see it — an empty settings object 404s the thread creation.
-          settings: originalSettings || {},
-          media: [],
-        },
-      ],
-      integration,
-      clientInformation
+    return this._withChannelEgress(integration, () =>
+      getIntegration.comment(
+        integration.internalId,
+        postId,
+        undefined,
+        integration.token,
+        [
+          {
+            id: makeId(10),
+            message: stripHtmlValidation(
+              getIntegration.editor,
+              firstComment,
+              true,
+              false,
+              !/<\/?[a-z][\s\S]*>/i.test(firstComment),
+              getIntegration.mentionFormat
+            ),
+            // Providers whose comments need the original post's targeting (e.g.
+            // Discord's settings.channel for the thread's parent channel) must
+            // see it — an empty settings object 404s the thread creation.
+            settings: originalSettings || {},
+            media: [],
+          },
+        ],
+        integration,
+        clientInformation
+      )
     );
   }
 

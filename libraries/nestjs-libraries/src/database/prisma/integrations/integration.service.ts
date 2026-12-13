@@ -32,6 +32,8 @@ import {
 } from '@postmill-ai/nestjs-libraries/inngest/inngest.client';
 import { AuditService } from '@postmill-ai/nestjs-libraries/database/prisma/audit/audit.service';
 import { billingEnabled } from '@postmill-ai/helpers/billing/payments.env';
+import { ChannelEgressService } from '@postmill-ai/nestjs-libraries/vpn/channel-egress.service';
+import { runWithVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 dayjs.extend(utc);
 
@@ -48,8 +50,26 @@ export class IntegrationService {
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
     private _storageService: StorageService,
-    private _auditService: AuditService
+    private _auditService: AuditService,
+    private _channelEgressService: ChannelEgressService
   ) {}
+
+  // Plugs, auto-reposts and mention lookups call the provider outside publish.
+  // Scope each call to the channel's VPN exit when one is configured; non-VPN
+  // channels resolve to `undefined` and keep direct egress.
+  private async _withChannelEgress<T>(
+    integration: {
+      organizationId: string;
+      providerIdentifier: string;
+      providerConfigId?: string | null;
+    },
+    fn: () => Promise<T>
+  ): Promise<T> {
+    const dispatcher = await this._channelEgressService.resolve(
+      integration as Integration
+    );
+    return runWithVpnDispatcher(dispatcher, fn);
+  }
 
   // Best-effort audit (B4): a logging failure must never break the channel action.
   private async _audited(entry: {
@@ -109,9 +129,11 @@ export class IntegrationService {
     let newList: any[] | { none: true } = [];
     try {
       newList =
-        (await this._integrationManager.callTool(orgId, integrationId, 'mention', {
-          query,
-        })) || [];
+        (await this._withChannelEgress(getIntegration, () =>
+          this._integrationManager.callTool(orgId, integrationId, 'mention', {
+            query,
+          })
+        )) || [];
     } catch (err) {
       this._logger.warn((err as Error)?.message ?? String(err));
     }
@@ -743,11 +765,13 @@ export class IntegrationService {
     );
 
     // @ts-ignore
-    await getSocialIntegration?.[getAllInternalPlugs.methodName]?.(
-      getIntegration,
-      originalIntegration,
-      data.post,
-      data.information
+    await this._withChannelEgress(getIntegration, () =>
+      getSocialIntegration?.[getAllInternalPlugs.methodName]?.(
+        getIntegration,
+        originalIntegration,
+        data.post,
+        data.information
+      )
     );
 
     return;
@@ -781,13 +805,15 @@ export class IntegrationService {
     );
 
     // @ts-ignore
-    const process = await integration[getPlugById.plugFunction](
-      getPlugById.integration,
-      data.postId,
-      JSON.parse(getPlugById.data).reduce((all: any, current: any) => {
-        all[current.name] = current.value;
-        return all;
-      }, {})
+    const process = await this._withChannelEgress(getPlugById.integration, () =>
+      integration[getPlugById.plugFunction](
+        getPlugById.integration,
+        data.postId,
+        JSON.parse(getPlugById.data).reduce((all: any, current: any) => {
+          all[current.name] = current.value;
+          return all;
+        }, {})
+      )
     );
 
     if (process) {
