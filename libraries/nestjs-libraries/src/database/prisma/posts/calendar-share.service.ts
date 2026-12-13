@@ -217,6 +217,10 @@ export class CalendarShareService {
   }
 
   private _publicPost(share: ShareRecord, post: PostRecord) {
+    // Campaign drafts created before the approval flow (or tagged into a
+    // campaign later) have no stored status and are treated as pending.
+    const pendingApproval =
+      !post.approvalStatus || post.approvalStatus === 'pending';
     return {
       reference: this._reference(share.token, post.id),
       content: sanitizePostContent(post.content),
@@ -229,7 +233,7 @@ export class CalendarShareService {
       publishDate: post.publishDate,
       state: post.state,
       approvalStatus: post.approvalStatus,
-      reviewable: post.state === 'DRAFT' && post.approvalStatus === 'pending' && !!post.campaignId,
+      reviewable: post.state === 'DRAFT' && pendingApproval && !!post.campaignId,
       clientApprovedBy: post.clientApprovedBy,
       clientApprovedAt: post.clientApprovedAt,
       clientChangesRequestedBy: post.clientChangesRequestedBy,
