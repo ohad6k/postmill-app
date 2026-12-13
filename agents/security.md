@@ -114,6 +114,12 @@ enforcement point (exact file/symbol). Cross-refs: `agents/backend.md`,
   collaboration socket in `apps/backend/src/main.ts`) — legacy exp-less session tokens
   are rejected. Non-session flows (invite/reset/activation/webhook/extension) verify
   only tokens they minted via `signJWT`, which always embeds `exp`.
+- **Deactivated accounts fail closed on every session transport.** `refreshAccessToken`
+  resolves the session owner before rotating and rejects `activated === false`, so no
+  login success, JWT or fresh refresh token is issued. The collaboration socket handshake
+  resolves through the same `AuthContextResolver` as HTTP, which rejects a deactivated
+  user (and org memberships that are disabled) before joining a room. Provider login
+  applies the same rule (`agents/providers/auth.md`).
 - IDs/secrets use CSPRNG (`crypto.randomBytes`, `crypto.randomUUID`) — never
   `Math.random` for tokens.
 

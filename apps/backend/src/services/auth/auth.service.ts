@@ -559,6 +559,18 @@ export class AuthService {
       throw new Error('Refresh token has expired');
     }
 
+    // Resolve the owner BEFORE rotating: a deactivated account must not receive
+    // a fresh JWT or a new refresh token, and an orphaned session must not be
+    // rotated. A registration session created before email activation keeps its
+    // token untouched, so the account can still log in once activated.
+    const user = await this._userService.getUserById(session.userId);
+    if (!user) {
+      throw new Error('User not found');
+    }
+    if (!user.activated) {
+      throw new Error('User is not activated');
+    }
+
     // Rotate: generate new token, update session
     const newRefreshToken = this.generateRefreshToken();
     const newTokenHash = this.hashToken(newRefreshToken);
@@ -571,12 +583,6 @@ export class AuthService {
       ip,
       userAgent
     );
-
-    // Issue new JWT
-    const user = await this._userService.getUserById(session.userId);
-    if (!user) {
-      throw new Error('User not found');
-    }
 
     return { jwt: await this.jwt(user), refreshToken: newRefreshToken };
   }
