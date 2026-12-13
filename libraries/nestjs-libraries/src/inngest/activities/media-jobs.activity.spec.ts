@@ -53,6 +53,7 @@ function makeActivity(opts: {
     processExport: vi.fn(async (id: string) => {
       if (opts.jobsById?.[id]) opts.jobsById[id].status = 'completed';
     }),
+    notifyExportFailed: vi.fn(async () => undefined),
   };
   const activity = new MediaJobsActivity(
     lifecycle as any,
@@ -217,7 +218,7 @@ describe('MediaJobsActivity', () => {
   });
 
   it('fails a design-export job stuck in processing past the export budget', async () => {
-    const { activity, aiSettings } = makeActivity({
+    const { activity, aiSettings, designExport } = makeActivity({
       pending: [
         {
           id: 'x1',
@@ -225,6 +226,7 @@ describe('MediaJobsActivity', () => {
           model: null,
           status: 'processing',
           organizationId: 'org-1',
+          userId: 'user-1',
           updatedAt: new Date(Date.now() - 20 * 60 * 1000),
         },
       ],
@@ -236,6 +238,11 @@ describe('MediaJobsActivity', () => {
       status: 'failed',
       error: 'Export exceeded its wall-clock budget with no live runner',
     });
+    // The initiator's poll is long gone; the sweep must deliver the notice.
+    expect(designExport.notifyExportFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'x1', organizationId: 'org-1', userId: 'user-1' }),
+      'Export exceeded its wall-clock budget with no live runner'
+    );
     expect(result.failed).toBe(1);
   });
 

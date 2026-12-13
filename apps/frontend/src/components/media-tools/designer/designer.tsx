@@ -74,6 +74,7 @@ import { QrCodeDialog } from './qr-code-dialog';
 import { ShareDialog } from './share-dialog';
 import { fetchDesignForEditor } from './load-design';
 import { downloadPdesignArtifact, replaceDesignerDesignId } from './pdesign-file';
+import { runPdesignExport } from './pdesign-export-flow';
 import { BulkCreateDialog, type BulkCreateSource } from './bulk-create-dialog';
 import { EditAsVideoDialog, loadConvertedDesign } from './edit-as-video-dialog';
 import { MobileQuickActions, MobileToolsDialog, MobileWorkspaceSheet, type MobileSheetSnap } from './mobile-designer-tools';
@@ -1132,42 +1133,24 @@ const DesignerContent: FC<
     }
     if (pdesignExporting) return;
     setPdesignExporting(true);
+
     try {
-      const startRes = await fetch(`/media/designs/${s.designId}/export`, { method: 'POST' });
-      const startData = await startRes.json().catch(() => null);
-      if (!startRes.ok) {
-        throw new Error(startData?.message || translate('designer_export_pdesign_failed', 'Failed to export the design file'));
+      const outcome = await runPdesignExport({
+        designId: s.designId,
+        fetchImpl: fetch,
+        download: (artifactUrl) => downloadPdesignArtifact(artifactUrl, s.designName || 'design'),
+      });
+      if (outcome === 'background') {
+        toaster.show(
+          translate(
+            'designer_export_pdesign_background',
+            "Export is still running in the background. We'll notify you when it finishes."
+          ),
+          'warning'
+        );
+      } else {
+        toaster.show(translate('designer_export_pdesign_ready', 'Design file download started'), 'success');
       }
-      const jobId = startData.id;
-
-      // Poll the job every 2s (the render-video polling idiom) until the
-      // artifact lands or the job reports its own failure.
-      const deadline = Date.now() + 10 * 60 * 1000;
-      let artifactUrl: string | undefined;
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        const res = await fetch(`/media/designs/export/${jobId}`);
-        const data = await res.json().catch(() => null);
-        if (!res.ok) {
-          throw new Error(data?.message || translate('designer_export_pdesign_failed', 'Failed to export the design file'));
-        }
-        if (data.status === 'completed') {
-          artifactUrl = data.artifactUrl;
-          break;
-        }
-        if (data.status === 'failed') {
-          throw new Error(data.errorMessage || translate('designer_export_pdesign_failed', 'Failed to export the design file'));
-        }
-        if (Date.now() > deadline) {
-          throw new Error(translate('designer_export_pdesign_timeout', 'Export is taking too long — try again'));
-        }
-      }
-      if (!artifactUrl) {
-        throw new Error(translate('designer_export_pdesign_failed', 'Failed to export the design file'));
-      }
-
-      await downloadPdesignArtifact(artifactUrl, s.designName || 'design');
-      toaster.show(translate('designer_export_pdesign_ready', 'Design file download started'), 'success');
     } catch (err) {
       toaster.show(
         (err as Error)?.message || translate('designer_export_pdesign_failed', 'Failed to export the design file'),
