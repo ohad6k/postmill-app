@@ -27,6 +27,7 @@ import {
 import { UploadCompleteNotificationDto } from '@postmill-ai/nestjs-libraries/dtos/notifications/upload.complete.dto';
 import { GetNotificationsDto } from '@postmill-ai/nestjs-libraries/dtos/notifications/get.notifications.dto';
 import { OrgRbacGuard } from '@postmill-ai/backend/services/auth/rbac/org-rbac.guard';
+import { RequirePermission } from '@postmill-ai/backend/services/auth/rbac/require-permission.decorator';
 
 @ApiTags('Notifications')
 @Controller('/notifications')
@@ -117,6 +118,11 @@ export class NotificationsController {
    */
   @Post('/upload-complete')
   @Throttle({ default: { limit: 120, ttl: 3600000 } })
+  // This endpoint reads an org folder name through the files service, so it
+  // needs the same media-create permission as the upload it reports. Without
+  // it, a member without media read could learn a folder name by supplying its
+  // id, even though the notification row itself is their own.
+  @RequirePermission('media', 'create')
   async uploadComplete(
     @GetUserFromRequest() user: User,
     @GetOrgFromRequest() organization: Organization,
