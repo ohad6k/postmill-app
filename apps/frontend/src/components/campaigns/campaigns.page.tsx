@@ -9,6 +9,7 @@ import { useModals } from '@postmill-ai/frontend/components/layout/new-modal';
 import { Button } from '@postmill-ai/react/form/button';
 import { deleteDialog } from '@postmill-ai/react/helpers/delete.dialog';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 import dayjs from 'dayjs';
 import { CreateEditCampaignModal } from '@postmill-ai/frontend/components/campaigns/index/create-edit-campaign.modal';
 import { CopyCampaignModal } from '@postmill-ai/frontend/components/campaigns/index/copy-campaign.modal';
@@ -155,7 +156,13 @@ export const CampaignsPage: FC = () => {
   const remove = useCallback(async (id: string) => {
     if (!canDelete) return;
     if (await deleteDialog(t('are_you_sure_delete_campaign', 'Are you sure you want to delete this campaign?'))) {
-      await fetch(`/campaigns/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/campaigns/${id}`, { method: 'DELETE' });
+      // A handled 402/403/429 resolves with the refusal Response; only claim
+      // the campaign was deleted after a 2xx.
+      if (!res.ok) {
+        toast.show(await readErrorMessage(res, t('failed_to_delete_campaign', 'Failed to delete campaign')), 'warning');
+        return;
+      }
       toast.show(t('campaign_deleted', 'Campaign deleted'), 'success');
       swrMutate('/campaigns');
     }
@@ -163,11 +170,17 @@ export const CampaignsPage: FC = () => {
 
   const archiveCampaign = useCallback(async (campaign: Campaign) => {
     if (!canUpdate) return;
-    await fetch(`/campaigns/${campaign.id}`, {
+    const res = await fetch(`/campaigns/${campaign.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ archived: !campaign.archived }),
     });
+    // A handled 402/403/429 resolves with the refusal Response; don't claim
+    // the campaign was archived or revalidate the list when the write failed.
+    if (!res.ok) {
+      toast.show(await readErrorMessage(res, t('failed_to_update_campaign', 'Failed to update campaign')), 'warning');
+      return;
+    }
     toast.show(
       campaign.archived ? t('campaign_unarchived', 'Campaign unarchived') : t('campaign_archived', 'Campaign archived'),
       'success',

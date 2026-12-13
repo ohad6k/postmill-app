@@ -8785,5 +8785,13 @@
   "remote_delete_confirmation_two": "حذف {{count}} إصدارين منشورين نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
   "remote_delete_confirmation_few": "حذف {{count}} إصدارات منشورة نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
   "remote_delete_confirmation_many": "حذف {{count}} إصدارًا منشورًا نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
-  "remote_delete_confirmation_other": "حذف {{count}} إصدار منشور نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء."
+  "remote_delete_confirmation_other": "حذف {{count}} إصدار منشور نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
+  "failed_to_delete_files": "تعذّر حذف الملفات",
+  "failed_to_move_files": "تعذّر نقل الملفات",
+  "failed_to_delete_campaign": "تعذّر حذف الحملة",
+  "failed_to_invite_member": "تعذّر إرسال الدعوة",
+  "failed_to_save_description": "تعذّر حفظ الوصف",
+  "failed_to_add_tag": "تعذّر إضافة الوسم",
+  "failed_to_remove_tag": "تعذّر إزالة الوسم",
+  "failed_to_update_campaign": "تعذّر تحديث الحملة"
 }

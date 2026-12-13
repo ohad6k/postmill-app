@@ -191,3 +191,141 @@ describe('FileDetailsPanel — design previews and Designer actions', () => {
     expect(screen.queryByText('Open in Designer')).toBeNull();
   });
 });
+
+describe('FileDetailsPanel — refused writes', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockPush.mockReset();
+    mockToast.mockReset();
+  });
+
+  afterEach(cleanup);
+
+  it('does not report a saved description when the server refuses the write', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'You cannot edit this file' }),
+    });
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={vi.fn()} onRefresh={onRefresh} />);
+
+    const description = screen.getByPlaceholderText('Add a description...');
+    fireEvent.change(description, { target: { value: 'New copy' } });
+    fireEvent.blur(description);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('You cannot edit this file', 'warning')
+    );
+    expect(mockToast).not.toHaveBeenCalledWith('Description saved', 'success');
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('rolls back an optimistically added tag when the write is refused', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 402,
+      json: async () => ({ message: 'Upgrade to add tags' }),
+    });
+    render(<FileDetailsPanel file={file} onClose={vi.fn()} onRefresh={vi.fn()} />);
+
+    const tagInput = screen.getByPlaceholderText('Add tag...');
+    fireEvent.change(tagInput, { target: { value: 'launch' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Upgrade to add tags', 'warning')
+    );
+    expect(screen.queryByText('launch')).toBeNull();
+    expect((tagInput as HTMLInputElement).value).toBe('launch');
+  });
+
+  it('does not resurrect a refused tag when concurrent refusals settle out of order', async () => {
+    const deferred = () => {
+      let resolve!: (value: unknown) => void;
+      const promise = new Promise((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+    const first = deferred();
+    const second = deferred();
+    mockFetch
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    render(<FileDetailsPanel file={file} onClose={vi.fn()} onRefresh={vi.fn()} />);
+
+    const tagInput = screen.getByPlaceholderText('Add tag...');
+    fireEvent.change(tagInput, { target: { value: 'first' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter' });
+    fireEvent.change(tagInput, { target: { value: 'second' } });
+    fireEvent.keyDown(tagInput, { key: 'Enter' });
+
+    // The later refusal settles first, then the earlier one.
+    second.resolve({ ok: false, status: 403, json: async () => ({ message: 'Second refused' }) });
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith('Second refused', 'warning'));
+    first.resolve({ ok: false, status: 403, json: async () => ({ message: 'First refused' }) });
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith('First refused', 'warning'));
+
+    expect(screen.queryByText('first')).toBeNull();
+    expect(screen.queryByText('second')).toBeNull();
+    expect((tagInput as HTMLInputElement).value).toBe('first');
+  });
+
+  it('restores a tag that could not be removed', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'Tag update forbidden' }),
+    });
+    render(
+      <FileDetailsPanel
+        file={{ ...file, tags: JSON.stringify(['launch']) }}
+        onClose={vi.fn()}
+        onRefresh={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByText('launch').parentElement!.querySelector('button')!);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Tag update forbidden', 'warning')
+    );
+    expect(screen.getByText('launch')).toBeTruthy();
+  });
+
+  it('keeps the panel open and the file visible when the trash call is refused', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'Your role cannot delete files' }),
+    });
+    const onClose = vi.fn();
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={onClose} onRefresh={onRefresh} />);
+
+    fireEvent.click(screen.getByText('Delete'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Your role cannot delete files', 'warning')
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalledWith('File moved to trash', 'success');
+  });
+
+  it('reports trashed once the server accepts the trash call', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    const onClose = vi.fn();
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={onClose} onRefresh={onRefresh} />);
+
+    fireEvent.click(screen.getByText('Delete'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('File moved to trash', 'success')
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});

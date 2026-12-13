@@ -14,6 +14,7 @@ import { classValidatorResolver } from '@hookform/resolvers/class-validator';
 import { AddTeamMemberDto } from '@postmill-ai/nestjs-libraries/dtos/settings/add.team.member.dto';
 import { CreateTeamUserDto } from '@postmill-ai/nestjs-libraries/dtos/settings/create-team-user.dto';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 import { deleteDialog } from '@postmill-ai/react/helpers/delete.dialog';
 import copy from 'copy-to-clipboard';
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
@@ -70,7 +71,7 @@ const CreateUserForm = ({ onDone }: { onDone: () => void }) => {
   );
 };
 
-const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
+export const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
   const fetch = useFetch();
   const toast = useToaster();
   const t = useT();
@@ -79,14 +80,24 @@ const InviteMemberForm = ({ onDone }: { onDone: () => void }) => {
   const form = useForm({ values: { email: '', roleId: '', sendEmail: true }, resolver, mode: 'onChange' });
 
   const submit = useCallback(async (values: { email: string; roleId: string; sendEmail: boolean }) => {
-    const { url } = await (await fetch('/settings/team', {
+    const res = await fetch('/settings/team', {
       method: 'POST',
       body: JSON.stringify({
         email: values.email,
         sendEmail: values.sendEmail,
         ...(values.roleId ? { roleId: values.roleId } : {}),
       }),
-    })).json();
+    });
+    // `useFetch` resolves handled refusals (402/403/429) with the raw Response
+    // instead of throwing. Parsing that envelope produced a list-less body, so
+    // the form toasted "Invitation link sent" (or copied an upsell URL) for an
+    // invitation the server never created. Report the refusal and keep the
+    // form open.
+    if (!res.ok) {
+      toast.show(await readErrorMessage(res, t('failed_to_invite_member', 'Failed to send invitation')), 'warning');
+      return;
+    }
+    const { url } = await res.json();
     if (values.sendEmail) {
       toast.show(t('invitation_link_sent', 'Invitation link sent'), 'success');
     } else {

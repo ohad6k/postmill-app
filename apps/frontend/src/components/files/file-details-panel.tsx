@@ -13,6 +13,7 @@ import { FilePreview } from './file-preview';
 import { formatVideoDuration, getDesignLabel, getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { VideoPosterControls } from './video-poster-controls';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 
 const formatDate = (dateStr: string) => {
   try {
@@ -115,10 +116,16 @@ export const FileDetailsPanel: FC<{
   }, [name, displayName, file, fetch, onRefresh]);
 
   const handleSaveDescription = useCallback(async () => {
-    await fetch(`/files/${file.id}/description`, {
+    const res = await fetch(`/files/${file.id}/description`, {
       method: 'PUT',
       body: JSON.stringify({ description }),
     });
+    // Refusals (402/403/429) resolve through `useFetch`; don't refresh or
+    // report the description as saved when the server rejected the write.
+    if (!res.ok) {
+      toaster.show(await readErrorMessage(res, t('failed_to_save_description', 'Failed to save description')), 'warning');
+      return;
+    }
     onRefresh();
     toaster.show(t('description_saved', 'Description saved'), 'success');
   }, [description, file, fetch, onRefresh, toaster, t]);
@@ -129,22 +136,40 @@ export const FileDetailsPanel: FC<{
     const newTags = [...tags, trimmed];
     setTags(newTags);
     setTagsInput('');
-    await fetch(`/files/${file.id}/tags`, {
+    const res = await fetch(`/files/${file.id}/tags`, {
       method: 'PUT',
       body: JSON.stringify({ tags: newTags }),
     });
+    // The optimistic tag is rolled back when the server refuses the write, so
+    // the panel never shows a tag the file does not have. Roll back with a
+    // functional update that removes only the attempted tag: a snapshot would
+    // resurrect an earlier optimistic tag when concurrent refusals settle out
+    // of order.
+    if (!res.ok) {
+      setTags(current => current.filter(currentTag => currentTag !== trimmed));
+      setTagsInput(trimmed);
+      toaster.show(await readErrorMessage(res, t('failed_to_add_tag', 'Failed to add tag')), 'warning');
+      return;
+    }
     onRefresh();
-  }, [tags, file, fetch, onRefresh]);
+  }, [tags, file, fetch, onRefresh, toaster, t]);
 
   const handleRemoveTag = useCallback(async (tag: string) => {
     const newTags = tags.filter(t => t !== tag);
     setTags(newTags);
-    await fetch(`/files/${file.id}/tags`, {
+    const res = await fetch(`/files/${file.id}/tags`, {
       method: 'PUT',
       body: JSON.stringify({ tags: newTags }),
     });
+    // Restore only the rejected removal, never a whole stale snapshot, so an
+    // out-of-order failure cannot undo a concurrent successful change.
+    if (!res.ok) {
+      setTags(current => (current.includes(tag) ? current : [...current, tag]));
+      toaster.show(await readErrorMessage(res, t('failed_to_remove_tag', 'Failed to remove tag')), 'warning');
+      return;
+    }
     onRefresh();
-  }, [tags, file, fetch, onRefresh]);
+  }, [tags, file, fetch, onRefresh, toaster, t]);
 
   const handleCopyUrl = useCallback(() => {
     navigator.clipboard.writeText(mediaDirectory.set(file.path));
@@ -154,7 +179,13 @@ export const FileDetailsPanel: FC<{
   }, [file, mediaDirectory, toaster, t]);
 
   const handleDelete = useCallback(async () => {
-    await fetch(`/files/${file.id}/trash`, { method: 'POST' });
+    const res = await fetch(`/files/${file.id}/trash`, { method: 'POST' });
+    // Keep the details panel open and the file visible when the trash call is
+    // refused; closing here would make the refusal look like a deletion.
+    if (!res.ok) {
+      toaster.show(await readErrorMessage(res, t('failed_to_delete_file', 'Failed to delete file')), 'warning');
+      return;
+    }
     onRefresh();
     onClose();
     toaster.show(t('file_moved_to_trash', 'File moved to trash'), 'success');

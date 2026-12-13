@@ -8629,5 +8629,13 @@
   "remote_delete_confirmation_one": "Trwale usunąć {{count}} opublikowaną publikację z Postmill i ze wszystkich obsługiwanych platform. Tej operacji nie można cofnąć.",
   "remote_delete_confirmation_few": "Trwale usunąć {{count}} opublikowane publikacje z Postmill i ze wszystkich obsługiwanych platform. Tej operacji nie można cofnąć.",
   "remote_delete_confirmation_many": "Trwale usunąć {{count}} opublikowanych publikacji z Postmill i ze wszystkich obsługiwanych platform. Tej operacji nie można cofnąć.",
-  "remote_delete_confirmation_other": "Trwale usunąć {{count}} opublikowanej publikacji z Postmill i ze wszystkich obsługiwanych platform. Tej operacji nie można cofnąć."
+  "remote_delete_confirmation_other": "Trwale usunąć {{count}} opublikowanej publikacji z Postmill i ze wszystkich obsługiwanych platform. Tej operacji nie można cofnąć.",
+  "failed_to_delete_files": "Nie udało się usunąć plików",
+  "failed_to_move_files": "Nie udało się przenieść plików",
+  "failed_to_delete_campaign": "Nie udało się usunąć kampanii",
+  "failed_to_invite_member": "Nie udało się wysłać zaproszenia",
+  "failed_to_save_description": "Nie udało się zapisać opisu",
+  "failed_to_add_tag": "Nie udało się dodać tagu",
+  "failed_to_remove_tag": "Nie udało się usunąć tagu",
+  "failed_to_update_campaign": "Nie udało się zaktualizować kampanii"
 }

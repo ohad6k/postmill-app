@@ -8463,5 +8463,13 @@
   "remote_delete_partial_explanation": "Las eliminaciones correctas en las plataformas no se pueden deshacer. La publicación permanece en Postmill para que puedas reintentar los canales fallidos.",
   "remote_delete_confirmation_one": "Eliminar permanentemente {{count}} publicación publicada de Postmill y de todas las plataformas compatibles. Esta acción no se puede deshacer.",
   "remote_delete_confirmation_many": "Eliminar permanentemente {{count}} publicaciones publicadas de Postmill y de todas las plataformas compatibles. Esta acción no se puede deshacer.",
-  "remote_delete_confirmation_other": "Eliminar permanentemente {{count}} publicaciones publicadas de Postmill y de todas las plataformas compatibles. Esta acción no se puede deshacer."
+  "remote_delete_confirmation_other": "Eliminar permanentemente {{count}} publicaciones publicadas de Postmill y de todas las plataformas compatibles. Esta acción no se puede deshacer.",
+  "failed_to_delete_files": "No se pudieron eliminar los archivos",
+  "failed_to_move_files": "No se pudieron mover los archivos",
+  "failed_to_delete_campaign": "No se pudo eliminar la campaña",
+  "failed_to_invite_member": "No se pudo enviar la invitación",
+  "failed_to_save_description": "No se pudo guardar la descripción",
+  "failed_to_add_tag": "No se pudo añadir la etiqueta",
+  "failed_to_remove_tag": "No se pudo quitar la etiqueta",
+  "failed_to_update_campaign": "No se pudo actualizar la campaña"
 }

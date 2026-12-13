@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "平台上已成功删除的内容无法撤销。帖子会保留在 Postmill 中，以便你重试失败的渠道。",
   "remote_delete_confirmation_one": "从 Postmill 及所有支持的平台永久删除 {{count}} 条已发布的发布内容。此操作无法撤销。",
-  "remote_delete_confirmation_other": "从 Postmill 及所有支持的平台永久删除 {{count}} 条已发布的发布内容。此操作无法撤销。"
+  "remote_delete_confirmation_other": "从 Postmill 及所有支持的平台永久删除 {{count}} 条已发布的发布内容。此操作无法撤销。",
+  "failed_to_delete_files": "无法删除文件",
+  "failed_to_move_files": "无法移动文件",
+  "failed_to_delete_campaign": "无法删除广告系列",
+  "failed_to_invite_member": "无法发送邀请",
+  "failed_to_save_description": "无法保存描述",
+  "failed_to_add_tag": "无法添加标签",
+  "failed_to_remove_tag": "无法移除标签",
+  "failed_to_update_campaign": "无法更新广告系列"
 }

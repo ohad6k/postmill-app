@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Erfolgreiche Löschungen auf Plattformen können nicht rückgängig gemacht werden. Der Beitrag bleibt in Postmill, damit du die fehlgeschlagenen Kanäle erneut versuchen kannst.",
   "remote_delete_confirmation_one": "{{count}} veröffentlichte Veröffentlichung endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
-  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden."
+  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
+  "failed_to_delete_files": "Dateien konnten nicht gelöscht werden",
+  "failed_to_move_files": "Dateien konnten nicht verschoben werden",
+  "failed_to_delete_campaign": "Kampagne konnte nicht gelöscht werden",
+  "failed_to_invite_member": "Einladung konnte nicht gesendet werden",
+  "failed_to_save_description": "Beschreibung konnte nicht gespeichert werden",
+  "failed_to_add_tag": "Tag konnte nicht hinzugefügt werden",
+  "failed_to_remove_tag": "Tag konnte nicht entfernt werden",
+  "failed_to_update_campaign": "Kampagne konnte nicht aktualisiert werden"
 }

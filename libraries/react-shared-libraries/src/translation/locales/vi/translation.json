@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Các lượt xóa thành công trên nền tảng không thể hoàn tác. Bài đăng vẫn ở lại Postmill để bạn có thể thử lại các kênh bị lỗi.",
   "remote_delete_confirmation_one": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác.",
-  "remote_delete_confirmation_other": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác."
+  "remote_delete_confirmation_other": "Xóa vĩnh viễn {{count}} bản đăng đã xuất bản khỏi Postmill và mọi nền tảng được hỗ trợ. Thao tác này không thể hoàn tác.",
+  "failed_to_delete_files": "Không thể xóa tệp",
+  "failed_to_move_files": "Không thể di chuyển tệp",
+  "failed_to_delete_campaign": "Không thể xóa chiến dịch",
+  "failed_to_invite_member": "Không thể gửi lời mời",
+  "failed_to_save_description": "Không thể lưu mô tả",
+  "failed_to_add_tag": "Không thể thêm thẻ",
+  "failed_to_remove_tag": "Không thể xóa thẻ",
+  "failed_to_update_campaign": "Không thể cập nhật chiến dịch"
 }

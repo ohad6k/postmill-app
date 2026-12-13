@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Geslaagde verwijderingen op platforms kunnen niet ongedaan worden gemaakt. De post blijft in Postmill staan, zodat je de mislukte kanalen opnieuw kunt proberen.",
   "remote_delete_confirmation_one": "{{count}} gepubliceerde publicatie definitief verwijderen uit Postmill en van elk ondersteund platform. Dit kan niet ongedaan worden gemaakt.",
-  "remote_delete_confirmation_other": "{{count}} gepubliceerde publicaties definitief verwijderen uit Postmill en van elk ondersteund platform. Dit kan niet ongedaan worden gemaakt."
+  "remote_delete_confirmation_other": "{{count}} gepubliceerde publicaties definitief verwijderen uit Postmill en van elk ondersteund platform. Dit kan niet ongedaan worden gemaakt.",
+  "failed_to_delete_files": "Bestanden verwijderen mislukt",
+  "failed_to_move_files": "Bestanden verplaatsen mislukt",
+  "failed_to_delete_campaign": "Campagne verwijderen mislukt",
+  "failed_to_invite_member": "Uitnodiging verzenden mislukt",
+  "failed_to_save_description": "Beschrijving opslaan mislukt",
+  "failed_to_add_tag": "Tag toevoegen mislukt",
+  "failed_to_remove_tag": "Tag verwijderen mislukt",
+  "failed_to_update_campaign": "Campagne bijwerken mislukt"
 }

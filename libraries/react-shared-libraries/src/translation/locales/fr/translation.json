@@ -8463,5 +8463,13 @@
   "remote_delete_partial_explanation": "Les suppressions réussies sur les plateformes sont irréversibles. La publication reste dans Postmill pour vous permettre de réessayer les canaux en échec.",
   "remote_delete_confirmation_one": "Supprimer définitivement {{count}} publication publiée de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
   "remote_delete_confirmation_many": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
-  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible."
+  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
+  "failed_to_delete_files": "Impossible de supprimer les fichiers",
+  "failed_to_move_files": "Impossible de déplacer les fichiers",
+  "failed_to_delete_campaign": "Impossible de supprimer la campagne",
+  "failed_to_invite_member": "Impossible d'envoyer l'invitation",
+  "failed_to_save_description": "Impossible d'enregistrer la description",
+  "failed_to_add_tag": "Impossible d'ajouter l'étiquette",
+  "failed_to_remove_tag": "Impossible de retirer l'étiquette",
+  "failed_to_update_campaign": "Impossible de mettre à jour la campagne"
 }

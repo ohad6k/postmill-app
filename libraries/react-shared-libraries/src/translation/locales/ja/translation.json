@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "プラットフォームでの削除に成功した場合、元に戻すことはできません。投稿は Postmill に残るため、失敗したチャンネルで再試行できます。",
   "remote_delete_confirmation_one": "{{count}} 件の公開済みリリースを Postmill と対応するすべてのプラットフォームから完全に削除します。この操作は元に戻せません。",
-  "remote_delete_confirmation_other": "{{count}} 件の公開済みリリースを Postmill と対応するすべてのプラットフォームから完全に削除します。この操作は元に戻せません。"
+  "remote_delete_confirmation_other": "{{count}} 件の公開済みリリースを Postmill と対応するすべてのプラットフォームから完全に削除します。この操作は元に戻せません。",
+  "failed_to_delete_files": "ファイルを削除できませんでした",
+  "failed_to_move_files": "ファイルを移動できませんでした",
+  "failed_to_delete_campaign": "キャンペーンを削除できませんでした",
+  "failed_to_invite_member": "招待を送信できませんでした",
+  "failed_to_save_description": "説明を保存できませんでした",
+  "failed_to_add_tag": "タグを追加できませんでした",
+  "failed_to_remove_tag": "タグを削除できませんでした",
+  "failed_to_update_campaign": "キャンペーンを更新できませんでした"
 }

@@ -8463,5 +8463,13 @@
   "remote_delete_partial_explanation": "Le eliminazioni riuscite sulle piattaforme non possono essere annullate. Il post rimane in Postmill così puoi riprovare i canali non riusciti.",
   "remote_delete_confirmation_one": "Elimina definitivamente {{count}} pubblicazione pubblicata da Postmill e da ogni piattaforma supportata. Questa azione non può essere annullata.",
   "remote_delete_confirmation_many": "Elimina definitivamente {{count}} pubblicazioni pubblicate da Postmill e da ogni piattaforma supportata. Questa azione non può essere annullata.",
-  "remote_delete_confirmation_other": "Elimina definitivamente {{count}} pubblicazioni pubblicate da Postmill e da ogni piattaforma supportata. Questa azione non può essere annullata."
+  "remote_delete_confirmation_other": "Elimina definitivamente {{count}} pubblicazioni pubblicate da Postmill e da ogni piattaforma supportata. Questa azione non può essere annullata.",
+  "failed_to_delete_files": "Impossibile eliminare i file",
+  "failed_to_move_files": "Impossibile spostare i file",
+  "failed_to_delete_campaign": "Impossibile eliminare la campagna",
+  "failed_to_invite_member": "Impossibile inviare l'invito",
+  "failed_to_save_description": "Impossibile salvare la descrizione",
+  "failed_to_add_tag": "Impossibile aggiungere il tag",
+  "failed_to_remove_tag": "Impossibile rimuovere il tag",
+  "failed_to_update_campaign": "Impossibile aggiornare la campagna"
 }

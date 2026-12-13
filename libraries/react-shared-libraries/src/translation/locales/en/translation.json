@@ -8457,5 +8457,13 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Successful platform deletions cannot be undone. The post remains in Postmill so you can retry the failed channels.",
   "remote_delete_confirmation_one": "Permanently delete {{count}} published release from Postmill and every supported platform. This cannot be undone.",
-  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone."
+  "remote_delete_confirmation_other": "Permanently delete {{count}} published releases from Postmill and every supported platform. This cannot be undone.",
+  "failed_to_delete_files": "Failed to delete files",
+  "failed_to_move_files": "Failed to move files",
+  "failed_to_delete_campaign": "Failed to delete campaign",
+  "failed_to_invite_member": "Failed to send invitation",
+  "failed_to_save_description": "Failed to save description",
+  "failed_to_add_tag": "Failed to add tag",
+  "failed_to_remove_tag": "Failed to remove tag",
+  "failed_to_update_campaign": "Failed to update campaign"
 }
