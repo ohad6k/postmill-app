@@ -758,7 +758,7 @@ describe('AiMediaService', () => {
       await expect(service.speechToText(Buffer.from('audio'))).rejects.toThrow(CapabilityNotAvailable);
     });
 
-    it('transcribes via an STT-capable adapter and stores the transcript document (§11.1)', async () => {
+    it('does not persist a transcript document unless the caller asks (§11.1)', async () => {
       const adapter = makeAdapter('deepgram', { stt: true }, {
         speechToText: vi.fn().mockResolvedValue('the transcript'),
       });
@@ -767,14 +767,29 @@ describe('AiMediaService', () => {
       const result = await service.speechToText(Buffer.from('audio'), { orgId: 'org-1' });
 
       expect(result).toBe('the transcript');
+      expect(lifecycle.storeTranscript).not.toHaveBeenCalled();
+      expect(mockCreateMediaJob).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'deepgram', operation: 'stt' }),
+      );
+    });
+
+    it('stores the transcript document when persistence is requested (§11.1)', async () => {
+      const adapter = makeAdapter('deepgram', { stt: true }, {
+        speechToText: vi.fn().mockResolvedValue('the transcript'),
+      });
+      const { service, lifecycle } = setup([adapter]);
+
+      const result = await service.speechToText(Buffer.from('audio'), {
+        orgId: 'org-1',
+        persistTranscript: true,
+      });
+
+      expect(result).toBe('the transcript');
       expect(lifecycle.storeTranscript).toHaveBeenCalledWith({
         organizationId: 'org-1',
         provider: 'deepgram',
         text: 'the transcript',
       });
-      expect(mockCreateMediaJob).toHaveBeenCalledWith(
-        expect.objectContaining({ provider: 'deepgram', operation: 'stt' }),
-      );
     });
 
     it('still returns the transcript when storing the document fails', async () => {
@@ -784,8 +799,45 @@ describe('AiMediaService', () => {
       const { service, lifecycle } = setup([adapter]);
       lifecycle.storeTranscript.mockRejectedValue(new Error('storage down'));
 
-      const result = await service.speechToText(Buffer.from('audio'), { orgId: 'org-1' });
+      const result = await service.speechToText(Buffer.from('audio'), {
+        orgId: 'org-1',
+        persistTranscript: true,
+      });
       expect(result).toBe('text');
+    });
+  });
+
+  describe('speechToTextWords', () => {
+    it('falls back to plain STT without saving a transcript document (§11.1)', async () => {
+      // Auto-caption needs timings, not a Files entry: the fallback below must
+      // never persist a transcript the user never asked for.
+      const adapter = makeAdapter('deepgram', { stt: true }, {
+        speechToText: vi.fn().mockResolvedValue('one two three'),
+      });
+      const { service, lifecycle } = setup([adapter]);
+
+      const result = await service.speechToTextWords(Buffer.from('audio'), { orgId: 'org-1' });
+
+      expect(result.text).toBe('one two three');
+      expect(result.words).toHaveLength(3);
+      expect(lifecycle.storeTranscript).not.toHaveBeenCalled();
+    });
+
+    it('does not persist a transcript when the word-capable adapter succeeds', async () => {
+      const adapter = makeAdapter('deepgram', { stt: true }, {
+        speechToTextWords: vi.fn().mockResolvedValue({
+          text: 'hi there',
+          words: [
+            { word: 'hi', start: 0, end: 0.5 },
+            { word: 'there', start: 0.5, end: 1 },
+          ],
+        }),
+      });
+      const { service, lifecycle } = setup([adapter]);
+
+      await service.speechToTextWords(Buffer.from('audio'), { orgId: 'org-1' });
+
+      expect(lifecycle.storeTranscript).not.toHaveBeenCalled();
     });
   });
 
