@@ -11,7 +11,14 @@ import { FileDetailsPanel } from '@postmill-ai/frontend/components/files/file-de
 import { FilePreviewModal } from '@postmill-ai/frontend/components/files/file-preview-modal';
 import { BulkToolbar } from '@postmill-ai/frontend/components/files/bulk-toolbar';
 import { useModals } from '@postmill-ai/frontend/components/layout/new-modal';
-import { FileUploader } from '@postmill-ai/frontend/components/files/file-uploader';
+import {
+  FileUploader,
+  type UploadedFile,
+} from '@postmill-ai/frontend/components/files/file-uploader';
+import {
+  UploadDestinationNotice,
+  type UploadDestination,
+} from '@postmill-ai/frontend/components/files/upload-destination-notice';
 import Spinner, { LoadingComponent } from '@postmill-ai/frontend/components/layout/loading';
 import { TrashComponent } from '@postmill-ai/frontend/components/files/trash.component';
 import clsx from 'clsx';
@@ -199,6 +206,12 @@ export const FileManager: FC<{
   const [detailsFile, setDetailsFile] = useState<FileItem | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [folderDrawerOpen, setFolderDrawerOpen] = useState(false);
+  // Folders a finished batch landed in while another folder was on screen.
+  // Held here (not in a toast) so the receipt survives the folder switching
+  // that hid the rows in the first place. `null` is All Files.
+  const [uploadDestinations, setUploadDestinations] = useState<
+    (string | null)[]
+  >([]);
   // `undefined` until the stored preference is read. The component is
   // server-rendered, so reading localStorage in the useState initializer would
   // be a hydration mismatch; `useSyncExternalStore` gives the server/first-paint
@@ -356,6 +369,11 @@ export const FileManager: FC<{
   // Back gets to walk the same trail in reverse.
   const handleFolderSelect = useCallback(
     (folderId: string | null) => {
+      // Opening a destination is what makes its rows visible, so its receipt
+      // has done its job. Other destinations stay listed.
+      setUploadDestinations((previous) =>
+        previous.filter((destination) => destination !== folderId)
+      );
       if (!urlSync) {
         setManualFolderId(folderId);
         return;
@@ -376,6 +394,68 @@ export const FileManager: FC<{
     mutate();
     mutateFolders();
   }, [mutate, mutateFolders]);
+
+  /**
+   * An upload is filed into the folder that was open when each file was added,
+   * so a batch can finish after the library has moved elsewhere. Refreshing
+   * the open folder alone then leaves the saved rows out of sight with nothing
+   * saying where they went; name every destination the open folder cannot
+   * show, and keep naming it until the user opens or dismisses the receipt.
+   */
+  const handleUploadComplete = useCallback(
+    (files: UploadedFile[] = []) => {
+      refresh();
+      if (!files.length) return;
+
+      const destinations = new Set<string | null>();
+      for (const file of files) {
+        // A refused save (402/429/4xx/5xx) is an error envelope without an id.
+        // Announcing it would claim a destination nothing reached.
+        if (!file?.id) continue;
+        const folderId = file.folderId ?? null;
+        // Rows in the open folder are already covered by the refresh above.
+        if (folderId === selectedFolderId) continue;
+        destinations.add(folderId);
+      }
+      if (!destinations.size) return;
+
+      setUploadDestinations((previous) => {
+        // Auto-proceed can finish batches back to back; de-duplicating keeps an
+        // earlier destination from being listed twice or erased unseen.
+        const merged = [...previous];
+        for (const folderId of destinations) {
+          if (!merged.includes(folderId)) merged.push(folderId);
+        }
+        return merged;
+      });
+    },
+    [refresh, selectedFolderId]
+  );
+
+  const openUploadDestination = useCallback(
+    (folderId: string | null) => {
+      handleFolderSelect(folderId);
+      setUploadDestinations((previous) =>
+        previous.filter((destination) => destination !== folderId)
+      );
+    },
+    [handleFolderSelect]
+  );
+
+  // Resolve names on render, not at completion: the tree may still be
+  // revalidating, and a rename should show up in a receipt that is still open.
+  const destinations: UploadDestination[] = uploadDestinations.map(
+    (folderId) => {
+      if (folderId === null) {
+        return { folderId, name: t('all_files', 'All Files') };
+      }
+      const trail = ancestorsOf(foldersData || [], folderId);
+      return {
+        folderId,
+        name: trail.length ? trail.map((folder) => folder.name).join(' / ') : null,
+      };
+    }
+  );
 
   const moveFileToFolder = useCallback(
     async (fileId: string, folderId: string | null) => {
@@ -666,13 +746,19 @@ export const FileManager: FC<{
               canCreateMedia ? (
                 <FileUploader
                   folderId={selectedFolderId}
-                  onUploadComplete={refresh}
+                  onUploadComplete={handleUploadComplete}
                   variant="header"
                 />
               ) : undefined
             }
           />
         )}
+
+        <UploadDestinationNotice
+          destinations={destinations}
+          onOpen={openUploadDestination}
+          onDismiss={() => setUploadDestinations([])}
+        />
         <div className="flex flex-wrap items-center gap-[12px] mb-[15px]">
           <div className="flex flex-1 items-center gap-[8px] min-w-0 mobile:flex-none mobile:w-full">
             <div className="flex-1 relative min-w-0">
@@ -832,7 +918,7 @@ export const FileManager: FC<{
               ) : standalone && canCreateMedia ? (
                 <FileUploader
                   folderId={selectedFolderId}
-                  onUploadComplete={refresh}
+                  onUploadComplete={handleUploadComplete}
                   variant="header"
                   label={t('upload_your_first_file', 'Upload your first file')}
                 />
