@@ -825,24 +825,35 @@ export class StorageService {
    * have. Used by /files/save-media and /files/bulk/save to validate that a
    * client-supplied path actually belongs to the org's storage.
    */
-  async getOrgStoragePublicPrefixes(orgId: string): Promise<string[]> {
-    const prefixes: string[] = [];
+  async #storagePathCandidates(
+    orgId: string
+  ): Promise<Array<{ prefix: string; config: StorageConfigRow | null }>> {
+    const candidates: Array<{
+      prefix: string;
+      config: StorageConfigRow | null;
+    }> = [];
     const frontendUrl = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
     if (frontendUrl) {
-      prefixes.push(`${frontendUrl}/uploads/`);
+      candidates.push({ prefix: `${frontendUrl}/uploads/`, config: null });
     }
 
     const platform = getPlatformStorageConfig();
     if (platform.provider === 's3') {
-      prefixes.push(`${platform.publicUrl}/`);
+      candidates.push({ prefix: `${platform.publicUrl}/`, config: null });
     } else if (process.env.S3_PUBLIC_URL) {
-      prefixes.push(`${process.env.S3_PUBLIC_URL.replace(/\/+$/, '')}/`);
+      candidates.push({
+        prefix: `${process.env.S3_PUBLIC_URL.replace(/\/+$/, '')}/`,
+        config: null,
+      });
     }
 
     const configs = await this._storageRepository.findByOrg(orgId);
     for (const config of configs) {
       if (config.publicUrl) {
-        prefixes.push(config.publicUrl.replace(/\/$/, '') + '/');
+        candidates.push({
+          prefix: config.publicUrl.replace(/\/$/, '') + '/',
+          config: config as StorageConfigRow,
+        });
       } else if (
         config.bucket &&
         config.region &&
@@ -852,13 +863,44 @@ export class StorageService {
         // Default S3 virtual-hosted URL when no custom publicUrl/CDN is set.
         // Only do this for true S3-compatible provider types; R2/Wasabi/B2/etc.
         // have their own endpoint shapes and should rely on publicUrl.
-        prefixes.push(
-          `https://${config.bucket}.s3.${config.region}.amazonaws.com/`
-        );
+        candidates.push({
+          prefix: `https://${config.bucket}.s3.${config.region}.amazonaws.com/`,
+          config: config as StorageConfigRow,
+        });
       }
     }
 
-    return [...new Set(prefixes)];
+    return candidates;
+  }
+
+  async getOrgStoragePublicPrefixes(orgId: string): Promise<string[]> {
+    const candidates = await this.#storagePathCandidates(orgId);
+    return [...new Set(candidates.map((candidate) => candidate.prefix))];
+  }
+
+  /**
+   * Resolve the adapter that owns a stored object from its public path.
+   * Matches the same prefixes `getOrgStoragePublicPrefixes` validates against,
+   * longest prefix first, and falls back to the org base adapter when no
+   * configured provider claims the path.
+   */
+  async resolveAdapterForPathWithConfigId(
+    orgId: string,
+    filePath: string
+  ): Promise<{ adapter: IStorageAdapter; configId: string | null }> {
+    const candidates = await this.#storagePathCandidates(orgId);
+    const match = candidates
+      .filter((candidate) => filePath.startsWith(candidate.prefix))
+      .sort((a, b) => b.prefix.length - a.prefix.length)[0];
+
+    if (!match || !match.config) {
+      return { adapter: await this.getBaseAdapterForOrg(orgId), configId: null };
+    }
+
+    return {
+      adapter: this.#buildAdapter(match.config),
+      configId: match.config.id,
+    };
   }
 
   // Resolve the storage adapter for a given folder by walking the parentId

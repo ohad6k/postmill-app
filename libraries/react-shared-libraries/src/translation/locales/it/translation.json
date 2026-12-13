@@ -3159,6 +3159,8 @@
   "studio_hit_a_snag": "Questo studio ha riscontrato un problema",
   "try_different_keyword": "Prova una parola chiave diversa o una di queste ricerche popolari.",
   "upload_failed": "Caricamento non riuscito",
+  "upload_save_failed": "Caricamento completato, ma alcuni file non sono stati salvati.",
+  "upload_saved_to_all_files": "Caricamento completato — salvato in Tutti i file.",
   "uploaded_n_files": "Caricati {{count}} file",
   "uploading_ellipsis": "Caricamento in corso…",
   "uploading_to_all_files": "Caricamento in Tutti i file",

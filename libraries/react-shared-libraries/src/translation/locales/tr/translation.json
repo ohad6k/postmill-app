@@ -3156,6 +3156,8 @@
   "studio_hit_a_snag": "Bu stüdyoda bir sorun oluştu",
   "try_different_keyword": "Farklı bir anahtar kelime veya bu popüler aramalardan birini deneyin.",
   "upload_failed": "Yükleme başarısız oldu",
+  "upload_save_failed": "Yükleme tamamlandı, ancak bazı dosyalar kaydedilemedi.",
+  "upload_saved_to_all_files": "Yükleme tamamlandı — Tüm Dosyalar'a kaydedildi.",
   "uploaded_n_files": "{{count}} dosya yüklendi",
   "uploading_ellipsis": "Yükleniyor…",
   "uploading_to_all_files": "Tüm Dosyalara yükleniyor",

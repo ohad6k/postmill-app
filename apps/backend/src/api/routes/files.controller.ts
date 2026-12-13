@@ -263,15 +263,23 @@ export class FilesController {
     if (!body.name) {
       return false;
     }
-    const { fileSize } = await this._fileService.importFromPath(org.id, body.path, body.folderId);
-    return this._fileService.saveFile(
+    const imported = await this._fileService.importFromPath(
+      org.id,
+      body.path,
+      body.folderId
+    );
+    const saved = await this._fileService.saveFile(
       org.id,
       body.name,
-      body.path,
+      imported.path,
       body.originalName || undefined,
-      body.folderId,
-      fileSize
+      imported.folderId ?? undefined,
+      imported.fileSize
     );
+    await this._fileService.removeImportedPathSource(imported.cleanupSource);
+    return imported.destinationFallback
+      ? { ...saved, destinationFallback: true }
+      : saved;
   }
 
   @Delete('/:id')
@@ -465,13 +473,28 @@ export class FilesController {
     @GetOrgFromRequest() org: Organization,
     @Body() body: BulkSaveMediaDto
   ) {
-    const items = await Promise.all(
-      body.items.map(async (item) => {
-        const { fileSize } = await this._fileService.importFromPath(org.id, item.path, item.folderId);
-        return { ...item, fileSize };
-      })
+    const imports = await Promise.all(
+      body.items.map((item) =>
+        this._fileService.importFromPath(org.id, item.path, item.folderId)
+      )
     );
-    return this._fileService.bulkSave(org.id, items);
+    const items = body.items.map((item, index) => ({
+      ...item,
+      path: imports[index].path,
+      folderId: imports[index].folderId ?? undefined,
+      fileSize: imports[index].fileSize,
+    }));
+    const saved = await this._fileService.bulkSave(org.id, items);
+    await Promise.all(
+      imports.map((imported) =>
+        this._fileService.removeImportedPathSource(imported.cleanupSource)
+      )
+    );
+    return saved.map((row, index) =>
+      imports[index].destinationFallback
+        ? { ...row, destinationFallback: true }
+        : row
+    );
   }
 
   @Post('/:id/usage')

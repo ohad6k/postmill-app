@@ -185,9 +185,9 @@ beforeEach(() => {
   h.toast.mockReset();
   h.fetch = vi.fn(async (url: string) => {
     if (url === '/files/limits') {
-      return { json: async () => limits };
+      return { ok: true, json: async () => limits };
     }
-    return { json: async () => savedMedia('media-1', 'a.png') };
+    return { ok: true, json: async () => savedMedia('media-1', 'a.png') };
   });
 });
 
@@ -281,5 +281,67 @@ describe('useUppyUploader Transloadit save-media folder', () => {
         folderId: 'folder-1',
       },
     ]);
+  });
+
+  it('does not treat a failed save as a saved row', async () => {
+    h.fetch = vi.fn(async (url: string) => {
+      if (url === '/files/limits') {
+        return { ok: true, json: async () => limits };
+      }
+      return {
+        ok: false,
+        json: async () => ({ message: 'Storage object not found' }),
+      };
+    });
+    const { onUploadSuccess } = renderUploader('folder-1');
+    await act(async () => {});
+    const uppy = h.instances[0];
+
+    await act(async () => {
+      await uppy.emit(
+        'complete',
+        transloaditComplete('file-1', 'a.png', { folderId: 'folder-1' })
+      );
+    });
+
+    expect(onUploadSuccess).toHaveBeenCalledWith([]);
+    expect(h.toast).toHaveBeenCalledWith(
+      'Upload finished, but some files could not be saved.',
+      'warning'
+    );
+  });
+
+  it('names All Files when the server could not copy into the folder', async () => {
+    h.fetch = vi.fn(async (url: string) => {
+      if (url === '/files/limits') {
+        return { ok: true, json: async () => limits };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          ...savedMedia('media-1', 'a.png'),
+          folderId: null,
+          destinationFallback: true,
+        }),
+      };
+    });
+    const { onUploadSuccess } = renderUploader('folder-1');
+    await act(async () => {});
+    const uppy = h.instances[0];
+
+    await act(async () => {
+      await uppy.emit(
+        'complete',
+        transloaditComplete('file-1', 'a.png', { folderId: 'folder-1' })
+      );
+    });
+
+    expect(onUploadSuccess).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'media-1', folderId: null }),
+    ]);
+    expect(h.toast).toHaveBeenCalledWith(
+      'Upload finished — saved to All Files.',
+      'warning'
+    );
   });
 });

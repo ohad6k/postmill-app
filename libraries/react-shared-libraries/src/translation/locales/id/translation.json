@@ -3183,6 +3183,8 @@
   "studio_hit_a_snag": "Studio ini mengalami kendala",
   "try_different_keyword": "Coba kata kunci lain atau salah satu pencarian populer ini.",
   "upload_failed": "Unggahan gagal",
+  "upload_save_failed": "Unggahan selesai, tetapi beberapa file tidak dapat disimpan.",
+  "upload_saved_to_all_files": "Unggahan selesai — disimpan di Semua file.",
   "uploaded_n_files": "{{count}} file diunggah",
   "uploading_ellipsis": "Mengunggah…",
   "uploading_to_all_files": "Mengunggah ke Semua file",

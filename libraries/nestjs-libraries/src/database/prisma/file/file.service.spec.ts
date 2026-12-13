@@ -708,6 +708,180 @@ describe('FileService — design metadata backfill', () => {
   });
 });
 
+describe('FileService — save-media path import', () => {
+  function makeImportService(
+    resolvePath: () => { adapter: any; configId: string | null },
+    resolveFolder: (folderId: string | null | undefined) => { adapter: any; configId: string | null }
+  ) {
+    const source = resolvePath();
+    const destination = resolveFolder;
+    const storageService = {
+      getOrgStoragePublicPrefixes: vi
+        .fn()
+        .mockResolvedValue(['https://app.example.com/uploads/']),
+      resolveAdapterForPathWithConfigId: vi.fn().mockResolvedValue(source),
+      resolveAdapterForFolderWithConfigId: vi
+        .fn()
+        .mockImplementation((folderId: string | null | undefined) =>
+          Promise.resolve(destination(folderId))
+        ),
+      assertWithinProviderQuota: vi.fn().mockResolvedValue(undefined),
+    };
+    return { service: new FileService(makeRepo().fileRepo, storageService as any), storageService };
+  }
+
+  const srcAdapter = () => ({
+    readFile: vi.fn().mockResolvedValue(Buffer.from('bytes')),
+    writeBuffer: vi.fn(),
+    removeFile: vi.fn().mockResolvedValue(undefined),
+  });
+  const dstAdapter = () => ({
+    readFile: vi.fn(),
+    writeBuffer: vi.fn().mockResolvedValue('https://cdn.example.com/copied.png'),
+    removeFile: vi.fn().mockResolvedValue(undefined),
+  });
+
+  it('reads and keeps the path when the folder lives on the same provider', async () => {
+    const source = srcAdapter();
+    const { service, storageService } = makeImportService(
+      () => ({ adapter: source, configId: null }),
+      () => ({ adapter: source, configId: null })
+    );
+
+    const result = await service.importFromPath(
+      'org-1',
+      'https://app.example.com/uploads/a.png',
+      'folder-1'
+    );
+
+    expect(source.readFile).toHaveBeenCalledWith('https://app.example.com/uploads/a.png');
+    expect(source.writeBuffer).not.toHaveBeenCalled();
+    expect(storageService.assertWithinProviderQuota).toHaveBeenCalledWith(
+      source,
+      'org-1',
+      Buffer.from('bytes').length,
+      null
+    );
+    expect(result).toMatchObject({
+      path: 'https://app.example.com/uploads/a.png',
+      folderId: 'folder-1',
+      fileSize: 5,
+    });
+    expect(result.cleanupSource).toBeUndefined();
+  });
+
+  it('copies into the folder provider and returns the copied path', async () => {
+    const source = srcAdapter();
+    const destination = dstAdapter();
+    const { service, storageService } = makeImportService(
+      () => ({ adapter: source, configId: null }),
+      () => ({ adapter: destination, configId: 'r2-1' })
+    );
+
+    const result = await service.importFromPath(
+      'org-1',
+      'https://app.example.com/uploads/a.png',
+      'folder-1'
+    );
+
+    expect(destination.writeBuffer).toHaveBeenCalledWith(Buffer.from('bytes'));
+    expect(destination.readFile).not.toHaveBeenCalled();
+    expect(storageService.assertWithinProviderQuota).toHaveBeenCalledWith(
+      destination,
+      'org-1',
+      Buffer.from('bytes').length,
+      'r2-1'
+    );
+    expect(result).toMatchObject({
+      path: 'https://cdn.example.com/copied.png',
+      folderId: 'folder-1',
+      fileSize: 5,
+    });
+    expect(result.cleanupSource).toEqual({
+      adapter: source,
+      path: 'https://app.example.com/uploads/a.png',
+    });
+
+    await service.removeImportedPathSource(result.cleanupSource);
+    expect(source.removeFile).toHaveBeenCalledWith('https://app.example.com/uploads/a.png');
+  });
+
+  it('files at the root when a cross-provider copy cannot be made', async () => {
+    const source = srcAdapter();
+    const destination = dstAdapter();
+    destination.writeBuffer.mockRejectedValue(new Error('bucket is read-only'));
+    const { service, storageService } = makeImportService(
+      () => ({ adapter: source, configId: null }),
+      (folderId) =>
+        folderId === null
+          ? { adapter: source, configId: null }
+          : { adapter: destination, configId: 'r2-1' }
+    );
+
+    const result = await service.importFromPath(
+      'org-1',
+      'https://app.example.com/uploads/a.png',
+      'folder-1'
+    );
+
+    expect(result).toMatchObject({
+      path: 'https://app.example.com/uploads/a.png',
+      folderId: null,
+      destinationFallback: true,
+    });
+    expect(result.cleanupSource).toBeUndefined();
+    expect(storageService.assertWithinProviderQuota).toHaveBeenLastCalledWith(
+      source,
+      'org-1',
+      Buffer.from('bytes').length,
+      null
+    );
+  });
+
+  it('does not claim a root fallback when the source lives on a mounted provider', async () => {
+    const source = srcAdapter();
+    const destination = dstAdapter();
+    destination.writeBuffer.mockRejectedValue(new Error('bucket is read-only'));
+    const { service } = makeImportService(
+      () => ({ adapter: source, configId: 'src-cfg' }),
+      () => ({ adapter: destination, configId: 'dst-cfg' })
+    );
+
+    await expect(
+      service.importFromPath(
+        'org-1',
+        'https://app.example.com/uploads/a.png',
+        'folder-1'
+      )
+    ).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('rejects a path outside the org storage prefixes', async () => {
+    const { service, storageService } = makeImportService(
+      () => ({ adapter: srcAdapter(), configId: null }),
+      () => ({ adapter: srcAdapter(), configId: null })
+    );
+
+    await expect(
+      service.importFromPath('org-1', 'https://evil.example.com/a.png', 'folder-1')
+    ).rejects.toMatchObject({ status: 400 });
+    expect(storageService.resolveAdapterForPathWithConfigId).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the owning adapter cannot read the object', async () => {
+    const source = srcAdapter();
+    source.readFile.mockRejectedValue(new Error('NoSuchKey'));
+    const { service } = makeImportService(
+      () => ({ adapter: source, configId: null }),
+      () => ({ adapter: dstAdapter(), configId: 'r2-1' })
+    );
+
+    await expect(
+      service.importFromPath('org-1', 'https://app.example.com/uploads/a.png', 'folder-1')
+    ).rejects.toMatchObject({ status: 404 });
+  });
+});
+
 describe('FileService — media reclassification', () => {
   it('merges both MIME aliases without discarding existing metadata', async () => {
     const repository = { reclassifyFile: vi.fn().mockResolvedValue({ count: 1 }) };

@@ -3159,6 +3159,8 @@
   "studio_hit_a_snag": "Ce studio a rencontré un problème",
   "try_different_keyword": "Essayez un autre mot-clé ou l'une de ces recherches populaires.",
   "upload_failed": "Échec du téléversement",
+  "upload_save_failed": "Le téléversement est terminé, mais certains fichiers n'ont pas pu être enregistrés.",
+  "upload_saved_to_all_files": "Le téléversement est terminé — enregistré dans Tous les fichiers.",
   "uploaded_n_files": "Téléversé : {{count}} fichier",
   "uploading_ellipsis": "Téléversement…",
   "uploading_to_all_files": "Téléversement vers Tous les fichiers",

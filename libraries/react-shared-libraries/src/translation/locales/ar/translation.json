@@ -3172,6 +3172,8 @@
   "studio_hit_a_snag": "واجه هذا الاستوديو مشكلة",
   "try_different_keyword": "جرّب كلمة مفتاحية مختلفة أو أحد عمليات البحث الشائعة التالية.",
   "upload_failed": "فشل الرفع",
+  "upload_save_failed": "اكتمل الرفع، لكن تعذّر حفظ بعض الملفات.",
+  "upload_saved_to_all_files": "اكتمل الرفع — تم الحفظ في جميع الملفات.",
   "uploaded_n_files": "تم رفع {{count}} ملف",
   "uploading_ellipsis": "جارٍ الرفع…",
   "uploading_to_all_files": "جارٍ الرفع إلى كل الملفات",

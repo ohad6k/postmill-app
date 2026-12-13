@@ -456,27 +456,43 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order, folderId }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                    // Without the folder the server files the row at the
-                    // library root, so the open folder's refresh never shows
-                    // the completed upload.
-                    ...(folderId ? { folderId } : {}),
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
+        const savedFiles: Array<{ file: any; order: number }> = [];
+        let failed = 0;
+        let fellBackToRoot = false;
+
+        await Promise.all(
+          toSave.map(async ({ name, path, originalName, order, folderId }) => {
+            try {
+              const response = await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                  // Without the folder the server files the row at the library
+                  // root, so the open folder's refresh never shows the completed
+                  // upload.
+                  ...(folderId ? { folderId } : {}),
+                }),
+              });
+              // A failed save (e.g. the storage probe rejected the path) must
+              // not be mistaken for a saved row — its error body has no file id.
+              if (!response.ok) {
+                failed += 1;
+                return;
+              }
+              const file = await response.json();
+              if (file?.destinationFallback) {
+                fellBackToRoot = true;
+              }
+              savedFiles.push({ file, order });
+            } catch {
+              failed += 1;
+            }
+          })
+        );
+
+        const loadAllMedia = savedFiles
           .sort((a, b) => {
             return a.order - b.order;
           })
@@ -484,6 +500,27 @@ export function useUppyUploader(props: {
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
+        if (failed > 0) {
+          toastRef.current.show(
+            tRef.current(
+              'upload_save_failed',
+              'Upload finished, but some files could not be saved.'
+            ),
+            'warning'
+          );
+        }
+        if (fellBackToRoot) {
+          // The server could not copy into the folder's storage provider and
+          // filed the row at the root instead; name the destination so the
+          // user can find it.
+          toastRef.current.show(
+            tRef.current(
+              'upload_saved_to_all_files',
+              'Upload finished — saved to All Files.'
+            ),
+            'warning'
+          );
+        }
         for (const savedFile of loadAllMedia) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
