@@ -135,7 +135,7 @@ export const CampaignSelector: FC<{
                       e.preventDefault();
                       add(c.id);
                     }}
-                    className="flex items-center gap-[8px] w-full text-left px-[12px] py-[7px] text-[13px] text-textColor hover:bg-boxHover transition-colors"
+                    className="flex items-center gap-[8px] w-full text-start px-[12px] py-[7px] text-[13px] text-textColor hover:bg-boxHover transition-colors"
                   >
                     <span
                       className="w-[8px] h-[8px] rounded-full shrink-0"
