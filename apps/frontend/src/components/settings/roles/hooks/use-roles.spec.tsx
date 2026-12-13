@@ -17,6 +17,7 @@ vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({
   useFetch: () => mockFetch,
 }));
 
+import { PaymentRequiredError } from '@postmill-ai/frontend/components/layout/payment-required';
 import { useRoles, usePermissionsCatalog, useTeamMembers } from './use-roles';
 
 describe('roles SWR hooks', () => {
@@ -46,6 +47,14 @@ describe('roles SWR hooks', () => {
         'Failed to load roles'
       );
     });
+
+    it('marks a 402 non-retryable', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 402 });
+      renderHook(() => useRoles());
+      await expect(captured['/settings/roles']()).rejects.toBeInstanceOf(
+        PaymentRequiredError
+      );
+    });
   });
 
   describe('usePermissionsCatalog', () => {
@@ -66,6 +75,14 @@ describe('roles SWR hooks', () => {
       await expect(
         captured['/settings/roles/permissions']()
       ).rejects.toThrow('Failed to load permissions catalog');
+    });
+
+    it('marks a 402 non-retryable', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 402 });
+      renderHook(() => usePermissionsCatalog());
+      await expect(
+        captured['/settings/roles/permissions']()
+      ).rejects.toBeInstanceOf(PaymentRequiredError);
     });
   });
 
@@ -96,6 +113,14 @@ describe('roles SWR hooks', () => {
       renderHook(() => useTeamMembers());
       await expect(captured['/settings/team/roles-tab']()).rejects.toThrow(
         'Failed to load team'
+      );
+    });
+
+    it('marks a 402 non-retryable', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 402 });
+      renderHook(() => useTeamMembers());
+      await expect(captured['/settings/team/roles-tab']()).rejects.toBeInstanceOf(
+        PaymentRequiredError
       );
     });
   });

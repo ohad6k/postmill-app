@@ -50,9 +50,10 @@ let lastRateLimitToastAt = 0;
 // paywalled page mounts several SWR resources at once, and SWR retries a failing
 // loader. Without coordination each pass stacked another modal and opened another
 // /billing tab. Concurrent responses share the dialog that is already open, and a
-// later response from the same endpoint is suppressed for one window (long enough
-// to cover SWR's retry backoff). Module scope, like the 429 toast window above,
-// because afterRequest is rebuilt whenever its deps change.
+// later response from the same endpoint is suppressed, and each suppressed retry
+// refreshes the window, so a retry budget longer than one window still cannot
+// re-prompt. Module scope, like the 429 toast window above, because afterRequest
+// is rebuilt whenever its deps change.
 const PAYMENT_PROMPT_WINDOW_MS = 60000;
 const promptedEndpoints = new Map<string, number>();
 let paymentDialogInFlight: Promise<boolean> | null = null;
@@ -177,7 +178,9 @@ function LayoutContextInner(params: { children: ReactNode }) {
         const endpoint = paymentEndpointKey(url);
         if (wasPaymentPrompted(endpoint)) {
           // Already surfaced for this user action (retry/loop/parallel panel).
-          // Leave the body untouched for the caller and do not re-prompt.
+          // Refresh the window so retries that outlive it still stay suppressed,
+          // leave the body untouched for the caller, and do not re-prompt.
+          markPaymentPrompted(endpoint);
           return true;
         }
         markPaymentPrompted(endpoint);
