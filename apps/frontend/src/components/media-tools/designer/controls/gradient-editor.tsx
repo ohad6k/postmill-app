@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, useCallback, useRef } from 'react';
+import React, { FC, useRef } from 'react';
 import { ColorSwatch, SegmentedControl, Slider } from './index';
 import type { DesignerGradient } from '@postmill-ai/nestjs-libraries/media/designer-doc/designer-doc.schema';
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
@@ -38,7 +38,12 @@ export const gradientCss = (g: DesignerGradient): string => {
 
 export const GradientEditor: FC<{
   value?: DesignerGradient;
-  onChange: (next: DesignerGradient) => void;
+  /**
+   * Write the ramp. Return `false` when the write was rejected — a frozen
+   * format, a locked layer — so no history entry is pushed for a change that
+   * never reached the document.
+   */
+  onChange: (next: DesignerGradient) => boolean | void;
   /** Called once when a change ends, for a single history entry. */
   onCommit?: () => void;
   brandColors?: string[];
@@ -53,22 +58,32 @@ export const GradientEditor: FC<{
   // changes nothing, so committing it would push an empty history entry —
   // the same guard Slider keeps with its `changed` ref.
   const moved = useRef(false);
+  // Whether the most recent write reached the document. A frozen format
+  // rejects every write, and committing after one would push an unchanged
+  // snapshot — Undo would then appear to do nothing.
+  const accepted = useRef(true);
 
-  const patch = useCallback(
-    (next: Partial<DesignerGradient>) => onChange({ ...gradient, ...next }),
-    [gradient, onChange]
-  );
+  const write = (next: Partial<DesignerGradient>) => {
+    const ok = onChange({ ...gradient, ...next }) !== false;
+    accepted.current = ok;
+    return ok;
+  };
 
   // Discrete edits (add/remove stop, type switch, stop colour) are not part of
   // a drag/slider gesture: write silently, then commit one history entry —
   // otherwise Undo skips them and they fold into the next commit.
   const commitPatch = (next: Partial<DesignerGradient>) => {
-    patch(next);
+    if (write(next)) onCommit?.();
+  };
+
+  /** Slider release: commit only when its ticks actually landed. */
+  const commitSlider = () => {
+    if (!accepted.current) return;
     onCommit?.();
   };
 
   const setStop = (index: number, next: Partial<(typeof stops)[number]>) =>
-    patch({ stops: stops.map((s, i) => (i === index ? { ...s, ...next } : s)) });
+    write({ stops: stops.map((s, i) => (i === index ? { ...s, ...next } : s)) });
 
   const addStop = () => {
     // New stop in the widest gap, coloured by interpolating its neighbours —
@@ -103,6 +118,7 @@ export const GradientEditor: FC<{
     e.preventDefault();
     dragging.current = index;
     moved.current = false;
+    accepted.current = false;
     trySetPointerCapture(e.target as HTMLElement, e.pointerId);
   };
 
@@ -115,7 +131,12 @@ export const GradientEditor: FC<{
   const endDrag = () => {
     if (dragging.current === null) return;
     dragging.current = null;
-    if (!moved.current) return;
+    // A click without a move, or a drag whose every tick was rejected,
+    // changed nothing in the document: no history entry.
+    if (!moved.current || !accepted.current) {
+      moved.current = false;
+      return;
+    }
     moved.current = false;
     onCommit?.();
   };
@@ -185,7 +206,7 @@ export const GradientEditor: FC<{
                 max={100}
                 value={Math.round(stop.offset * 100)}
                 onChange={(n) => setStop(i, { offset: n / 100 })}
-                onCommit={onCommit}
+                onCommit={commitSlider}
                 suffix="%"
               />
             </div>
@@ -209,8 +230,8 @@ export const GradientEditor: FC<{
           max={360}
           suffix="°"
           value={gradient.angle ?? 0}
-          onChange={(n) => patch({ angle: n })}
-          onCommit={onCommit}
+          onChange={(n) => write({ angle: n })}
+          onCommit={commitSlider}
         />
       ) : (
         <div className="grid grid-cols-2 gap-2">
@@ -220,8 +241,8 @@ export const GradientEditor: FC<{
             max={100}
             suffix="%"
             value={Math.round((gradient.focalX ?? 0.5) * 100)}
-            onChange={(n) => patch({ focalX: n / 100 })}
-            onCommit={onCommit}
+            onChange={(n) => write({ focalX: n / 100 })}
+            onCommit={commitSlider}
           />
           <Slider
             label={t('designer_gradient_focal_y', 'Focal Y')}
@@ -229,8 +250,8 @@ export const GradientEditor: FC<{
             max={100}
             suffix="%"
             value={Math.round((gradient.focalY ?? 0.5) * 100)}
-            onChange={(n) => patch({ focalY: n / 100 })}
-            onCommit={onCommit}
+            onChange={(n) => write({ focalY: n / 100 })}
+            onCommit={commitSlider}
           />
         </div>
       )}

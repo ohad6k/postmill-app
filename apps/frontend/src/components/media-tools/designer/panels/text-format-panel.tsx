@@ -310,7 +310,7 @@ export const TextFormatPanel: FC<TextFormatPanelProps> = ({ store, colorTriggerR
 
   const update = useCallback(
     (updates: TextElementUpdates, commit = true, fitBox = false) => {
-      if (!textElements.length) return;
+      if (!textElements.length) return false;
 
       const selection =
         textElements.length === 1 && element
@@ -321,6 +321,7 @@ export const TextFormatPanel: FC<TextFormatPanelProps> = ({ store, colorTriggerR
             )
           : null;
 
+      let accepted = false;
       for (const el of textElements) {
         const elementUpdates = fitBox && updates.fontSize
           ? buildFontSizeUpdate(el, updates.fontSize, { width: out.width, height: out.height })
@@ -332,13 +333,17 @@ export const TextFormatPanel: FC<TextFormatPanelProps> = ({ store, colorTriggerR
           selection && textElements.length === 1
             ? selectionForElement(el, selection)
             : selection;
-        store
-          .getState()
-          .updateElement(el.id, buildTextElementPatch(el, elementUpdates, mappedSelection));
+        accepted =
+          store
+            .getState()
+            .updateElement(el.id, buildTextElementPatch(el, elementUpdates, mappedSelection)) ||
+          accepted;
       }
       // Continuous controls (sliders) pass commit=false during the drag and push a
-      // single history entry on release.
-      if (commit) store.getState().pushHistory(elementPatchHistoryLabel(updates));
+      // single history entry on release. A rejected write (frozen format) must not
+      // push one — an unchanged snapshot makes Undo look broken.
+      if (commit && accepted) store.getState().pushHistory(elementPatchHistoryLabel(updates));
+      return accepted;
     },
     [store, textElements, element, out.width, out.height, savedSelection]
   );
