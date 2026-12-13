@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDesignerStore, type VideoClip, type VideoOutput } from './designer.store';
 import { commitCaptionClips, freezeFrameAt } from './video-output-actions';
-import { findTransitionWindows } from './video-preview';
+import { findTransitionWindows, getClipVisualState } from './video-preview';
 
 const videoStore = () => {
   const store = createDesignerStore();
@@ -116,6 +116,22 @@ describe('video output actions', () => {
       [before.id, first.id],
       [resumed.id, after.id],
     ]);
+  });
+
+  it('keeps the outgoing fade on the first part when the resumed half cannot compose', () => {
+    const { store, trackId } = videoStore();
+    const transitionOut = { type: 'dissolve' as const, durationMs: 400 };
+    store.getState().updateClip(0, trackId, 'source', { fadeOutMs: 400, transitionOut });
+    store.getState().setPlayhead(3900);
+
+    expect(freezeFrameAt(store, 0, trackId, 'source')).toBe(true);
+
+    const [first, , resumed] = clipsOf(store);
+    expect(first).toMatchObject({
+      startMs: 0, endMs: 3900, fadeOutMs: 400, transitionOut,
+    });
+    expect(resumed).toMatchObject({ startMs: 5900, endMs: 4000 });
+    expect(getClipVisualState(first, 3800)?.props.opacity).toBeCloseTo(0.25);
   });
 
   it('rejects Freeze Frame on a frozen output without history changes', () => {

@@ -35,6 +35,9 @@ export const freezeFrameAt = (
   const frozenSourceMs = curveSplit
     ? sourceTimeForClipTime(original, splitPoint - original.startMs)
     : (original.trimInMs ?? 0) + (splitPoint - original.startMs);
+  // Near the clip end the resumed half has no positive duration, so it never
+  // composes and the original outgoing edge must stay on the first part.
+  const hasResumedHalf = splitPoint + freezeDuration < original.endMs;
 
   const first: VideoClip = {
     ...original,
@@ -44,8 +47,9 @@ export const freezeFrameAt = (
     // this one. Keeping it would pair with the resumed part's inherited
     // incoming edge and render a transition at the internal cut once the hold
     // between them is deleted.
-    fadeOutMs: undefined,
-    transitionOut: undefined,
+    ...(hasResumedHalf
+      ? { fadeOutMs: undefined, transitionOut: undefined }
+      : {}),
     ...(curveSplit
       ? { speedCurve: curveSplit.first.speedCurve, trimInMs: curveSplit.first.trimInMs }
       : {}),
@@ -72,9 +76,11 @@ export const freezeFrameAt = (
     id: `el-${Date.now()}-${counter + 2}`,
     startMs: splitPoint + freezeDuration,
     // Mirror image: the incoming edge stays on the first resumed part. Only
-    // the original outgoing edge survives on this one.
-    fadeInMs: undefined,
-    transitionIn: undefined,
+    // the original outgoing edge survives on this one. With no positive
+    // resumed half there is nothing to move the edge onto.
+    ...(hasResumedHalf
+      ? { fadeInMs: undefined, transitionIn: undefined }
+      : {}),
     ...(curveSplit
       ? { speedCurve: curveSplit.second.speedCurve, trimInMs: curveSplit.second.trimInMs }
       : { trimInMs: frozenSourceMs }),
