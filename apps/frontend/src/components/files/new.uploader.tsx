@@ -223,6 +223,10 @@ export function useUppyUploader(props: {
   const limitsRef = useRef<UploadLimits>(DEFAULT_LIMITS);
   const allowedFileTypesRef = useRef(allowedFileTypes);
   const folderIdRef = useRef(folderId);
+  // Destination folder for the batch currently uploading. Snapshotted when the
+  // upload starts so navigating to another folder mid-upload cannot move the
+  // finished results out from under the view that hosts them.
+  const batchFolderIdRef = useRef<string>(folderId ?? '');
   const callbacksRef = useRef({
     onUploadSuccess,
     onFileUploadSuccess,
@@ -386,6 +390,7 @@ export function useUppyUploader(props: {
       callbacksRef.current.onEnd();
     });
     uppy.on('upload-start', () => {
+      batchFolderIdRef.current = folderIdRef.current ?? '';
       callbacksRef.current.onStart();
     });
     uppy.on('upload-retry', (file) => {
@@ -449,6 +454,12 @@ export function useUppyUploader(props: {
                     name,
                     originalName,
                     path,
+                    // The endpoint already accepts folderId; without it every
+                    // completed assembly was filed at the library root, so an
+                    // upload started inside a folder vanished from that view.
+                    ...(batchFolderIdRef.current
+                      ? { folderId: batchFolderIdRef.current }
+                      : {}),
                   }),
                 })
               ).json(),
