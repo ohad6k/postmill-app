@@ -295,7 +295,7 @@ describe('FileManager sidebar', () => {
 
 describe('FileManager upload completion notice', () => {
   const completeUpload = (
-    files: { folderId: string | null }[],
+    files: { id?: string; folderId: string | null }[],
     mount: 'header' | 'empty' = 'header'
   ) => {
     act(() => uploaderProps[mount].onUploadComplete(files));
@@ -315,7 +315,7 @@ describe('FileManager upload completion notice', () => {
   it('names the destination and links to it when the upload finished in another folder', async () => {
     // Start in Brand assets, navigate back to All Files, then let the batch finish.
     await openBrandAssetsThenRoot();
-    completeUpload([{ folderId: 'd1' }]);
+    completeUpload([{ id: 'f1', folderId: 'd1' }]);
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
@@ -333,7 +333,7 @@ describe('FileManager upload completion notice', () => {
     fireEvent.click(screen.getByLabelText('Open folder Brand assets'));
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1'));
 
-    completeUpload([{ folderId: 'd1' }]);
+    completeUpload([{ id: 'f1', folderId: 'd1' }]);
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
@@ -363,7 +363,7 @@ describe('FileManager upload completion notice', () => {
     fireEvent.click(screen.getByLabelText("Open folder John's & Co"));
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d2'));
 
-    completeUpload([{ folderId: 'd2' }]);
+    completeUpload([{ id: 'f2', folderId: 'd2' }]);
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
@@ -387,7 +387,7 @@ describe('FileManager upload completion notice', () => {
     fireEvent.click(screen.getByLabelText('Open folder Brand assets'));
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1'));
 
-    completeUpload([{ folderId: null }]);
+    completeUpload([{ id: 'f1', folderId: null }]);
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
@@ -403,7 +403,10 @@ describe('FileManager upload completion notice', () => {
     renderManager();
     await waitFor(() => expect(screen.getByLabelText('Open folder Brand assets')).toBeTruthy());
 
-    completeUpload([{ folderId: 'd1' }, { folderId: null }]);
+    completeUpload([
+      { id: 'f1', folderId: 'd1' },
+      { id: 'f2', folderId: null },
+    ]);
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(
@@ -411,6 +414,19 @@ describe('FileManager upload completion notice', () => {
         'success'
       )
     );
+  });
+
+  it('does not announce a refused save envelope as a completed upload', async () => {
+    renderManager();
+    await waitFor(() => expect(screen.getByLabelText('Open folder Brand assets')).toBeTruthy());
+
+    act(() =>
+      uploaderProps.header.onUploadComplete([
+        { statusCode: 402, message: 'Payment required' },
+      ])
+    );
+
+    expect(toasterShow).not.toHaveBeenCalled();
   });
 
   it('names the destination when the empty-state uploader finishes after a folder switch', async () => {
@@ -437,7 +453,7 @@ describe('FileManager upload completion notice', () => {
     fireEvent.click(within(trail).getByRole('button', { name: 'All Files' }));
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=null'));
 
-    completeUpload([{ folderId: 'd2' }], 'empty');
+    completeUpload([{ id: 'f2', folderId: 'd2' }], 'empty');
 
     await waitFor(() =>
       expect(toasterShow).toHaveBeenCalledWith(

@@ -14,11 +14,16 @@ vi.mock('@postmill-ai/helpers/utils/custom.fetch', () => ({
   useFetch: () => mockFetch,
 }));
 
+const mockVariables = vi.hoisted(() => ({
+  transloadit: [] as string[],
+  disableImageCompression: true,
+}));
+
 vi.mock('@postmill-ai/react/helpers/variable.context', () => ({
   useVariables: () => ({
     backendUrl: '',
-    disableImageCompression: true,
-    transloadit: [],
+    disableImageCompression: mockVariables.disableImageCompression,
+    transloadit: mockVariables.transloadit,
   }),
 }));
 
@@ -168,6 +173,8 @@ beforeEach(() => {
   mockSetLocked.mockClear();
   mockFetch.mockReset();
   mockFetch.mockResolvedValue({ ok: true, json: async () => limits });
+  mockVariables.transloadit = [];
+  mockVariables.disableImageCompression = true;
   vi.stubGlobal('XMLHttpRequest', FakeXMLHttpRequest);
 });
 
@@ -378,5 +385,85 @@ describe('useUppyUploader', () => {
     });
     await waitFor(() => expect(uppy.getFiles()).toHaveLength(0));
     await waitFor(() => expect(mockSetLocked).toHaveBeenLastCalledWith(false));
+  });
+
+  const completeTransloadit = (
+    uppy: ReturnType<typeof setup>['uppy'],
+    items: { name: string; order: number }[]
+  ) =>
+    act(() => {
+      uppy.emit('complete', {
+        successful: [],
+        failed: [],
+        transloadit: [
+          {
+            results: {
+              encoded: items.map(({ name, order }) => ({
+                url: `https://cdn.example.com/${name}`,
+                name,
+                user_meta: { addedOrder: order },
+              })),
+            },
+          },
+        ],
+      });
+    });
+
+  it('does not announce a refused Transloadit save as a completed upload', async () => {
+    mockVariables.transloadit = ['key', 'template'];
+    const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/files/limits'));
+    mockFetch.mockImplementation((url: string) =>
+      url === '/files/save-media'
+        ? Promise.resolve({
+            ok: false,
+            status: 402,
+            json: async () => ({ statusCode: 402, message: 'Payment required' }),
+          })
+        : Promise.resolve({ ok: true, json: async () => limits })
+    );
+
+    completeTransloadit(uppy, [{ name: 'refused.png', order: 0 }]);
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith('Payment required', 'warning'));
+    expect(onUploadSuccess).not.toHaveBeenCalled();
+    expect(onFileUploadSuccess).not.toHaveBeenCalled();
+  });
+
+  it('only completes the Transloadit files that were actually saved', async () => {
+    mockVariables.transloadit = ['key', 'template'];
+    const { uppy, onUploadSuccess, onFileUploadSuccess } = setup();
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledWith('/files/limits'));
+    mockFetch.mockImplementation((url: string, options?: { body?: string }) => {
+      if (url !== '/files/save-media') {
+        return Promise.resolve({ ok: true, json: async () => limits });
+      }
+      const { name } = JSON.parse(options?.body ?? '{}');
+      return name === 'refused.png'
+        ? Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ message: 'Storage unavailable' }),
+          })
+        : Promise.resolve({
+            ok: true,
+            json: async () => savedFile('saved-1', name),
+          });
+    });
+
+    completeTransloadit(uppy, [
+      { name: 'refused.png', order: 0 },
+      { name: 'kept.png', order: 1 },
+    ]);
+
+    await waitFor(() => expect(onUploadSuccess).toHaveBeenCalledTimes(1));
+    expect(onUploadSuccess).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'saved-1', name: 'kept.png' }),
+    ]);
+    expect(onFileUploadSuccess).toHaveBeenCalledTimes(1);
+    expect(onFileUploadSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'saved-1', name: 'kept.png' })
+    );
+    expect(mockToast).toHaveBeenCalledWith('Storage unavailable', 'warning');
   });
 });

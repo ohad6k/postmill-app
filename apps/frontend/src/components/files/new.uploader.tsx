@@ -439,34 +439,60 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
+        // A refused save-media call (402, 429, 400, 5xx) returns an error
+        // envelope that is not a file row. Treat it as a failed file and keep
+        // it out of the completion list, otherwise the host would announce a
+        // successful upload for files that were never filed.
+        const outcomes = (
           await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+            toSave.map(async ({ name, path, originalName, order }) => {
+              const res = await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              });
+              if (!res.ok) {
+                const message = await readErrorMessage(
+                  res,
+                  tRef.current(
+                    'could_not_upload_file',
+                    'Could not upload {{fileName}}.',
+                    { fileName: name }
+                  )
+                );
+                return { order, error: message };
+              }
+              return { order, file: await res.json() };
+            })
           )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
-          })
-          .map((p) => p.file);
+        ).sort((a, b) => {
+          return a.order - b.order;
+        });
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
+        const failed = outcomes.filter(
+          (outcome): outcome is { order: number; error: string } =>
+            'error' in outcome
+        );
+        for (const { error } of failed) {
+          toastRef.current.show(error, 'warning');
+        }
+        const savedFiles = outcomes
+          .filter(
+            (outcome): outcome is { order: number; file: any } =>
+              'file' in outcome
+          )
+          .map((outcome) => outcome.file);
+        for (const savedFile of savedFiles) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+        if (savedFiles.length > 0) {
+          callbacksRef.current.onUploadSuccess(savedFiles);
+        }
         return;
       }
 

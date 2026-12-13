@@ -10,7 +10,7 @@ import { UPLOAD_ALLOWED_MIME_TYPES } from '@postmill-ai/helpers/upload-limits.cl
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
 
 /** The slice of a saved file row the uploader hands back on completion. */
-export type UploadedFile = { folderId?: string | null };
+export type UploadedFile = { id?: string; folderId?: string | null };
 
 export const FileUploader: FC<{
   folderId: string | null;

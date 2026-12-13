@@ -397,9 +397,16 @@ export const FileManager: FC<{
   const handleUploadComplete = useCallback(
     (files: UploadedFile[]) => {
       refresh();
-      if (!files?.length) return;
+      // Only rows that were actually filed are saved files. A refused
+      // save-media response is an error envelope, not a file row, and must not
+      // be announced as a successful upload.
+      const savedFiles = (files ?? []).filter(
+        (file): file is UploadedFile & { id: string } =>
+          typeof file?.id === 'string' && file.id.length > 0
+      );
+      if (!savedFiles.length) return;
 
-      const folderIds = new Set(files.map((file) => file.folderId ?? null));
+      const folderIds = new Set(savedFiles.map((file) => file.folderId ?? null));
       if (folderIds.size > 1) {
         toaster.show(
           t('files_uploaded_to_multiple_folders', 'Files uploaded to multiple folders'),
