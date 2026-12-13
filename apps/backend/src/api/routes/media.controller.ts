@@ -10,14 +10,14 @@ import {
   Param,
   Post,
   Query,
-  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { GetOrgFromRequest } from '@postmill-ai/nestjs-libraries/user/org.from.request';
-import { Organization } from '@prisma/client';
+import { GetUserFromRequest } from '@postmill-ai/nestjs-libraries/user/user.from.request';
+import { NotificationService } from '@postmill-ai/nestjs-libraries/database/prisma/notifications/notification.service';
+import { Organization, User } from '@prisma/client';
 import { CheckPolicies } from '@postmill-ai/backend/services/auth/permissions/permissions.ability';
 import { AuthorizationActions, Sections } from '@postmill-ai/backend/services/auth/permissions/permission.exception.class';
 import { ApiTags } from '@nestjs/swagger';
@@ -77,7 +77,8 @@ export class MediaController {
     private _stockMediaService: StockMediaService,
     private _brandsService: BrandsService,
     private _videoSegmentTransform: VideoSegmentTransformService,
-    private _designerAssistant: DesignerAssistantService
+    private _designerAssistant: DesignerAssistantService,
+    private _notificationService: NotificationService
   ) {}
 
   @Post('/generate-video')
@@ -259,7 +260,6 @@ export class MediaController {
   @RequirePermission('media', 'create')
   async generateImage(
     @GetOrgFromRequest() org: Organization,
-    @Req() req: Request,
     @Body('prompt') prompt: string,
     isPicturePrompt = false
   ) {
@@ -304,15 +304,47 @@ export class MediaController {
   @RequirePermission('media', 'create')
   async generateImageFromText(
     @GetOrgFromRequest() org: Organization,
-    @Req() req: Request,
+    @GetUserFromRequest() user: User,
     @Body('prompt') prompt: string
   ) {
-    const image = await this.generateImage(org, req, prompt, true);
+    const image = await this.generateImage(org, prompt, true);
     if (!image) {
       return false;
     }
     const output = (image as { output: string }).output;
-    return this._aiMediaService.saveUrlToFile(org.id, output, 'generated');
+    try {
+      return await this._aiMediaService.saveUrlToFile(org.id, output, 'generated');
+    } catch (err) {
+      // The provider call is already paid for by the time the save runs, so a
+      // failed save must leave a durable, requester-targeted record instead of
+      // only a transient error. The image itself was discarded (saveUrlToFile
+      // removes a written object it could not file), and this notice is the
+      // retry guidance.
+      await this._notifyGeneratedImageNotSaved(org.id, user?.id, err);
+      throw err;
+    }
+  }
+
+  private async _notifyGeneratedImageNotSaved(
+    orgId: string,
+    userId: string | undefined,
+    err: unknown
+  ) {
+    if (!userId) return;
+    const quotaRefusal =
+      err instanceof HttpException && err.getStatus() === HttpStatus.PAYMENT_REQUIRED;
+    try {
+      await this._notificationService.notifyGeneratedImageNotSaved(
+        orgId,
+        userId,
+        quotaRefusal ? 'storage-quota' : 'save-failed'
+      );
+    } catch (notifyErr) {
+      // Never mask the save failure because the notice failed.
+      this._logger.warn(
+        `Generated image loss notification failed: ${(notifyErr as Error).message}`
+      );
+    }
   }
 
   @Post('/remove-background')

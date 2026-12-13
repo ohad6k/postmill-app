@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, HttpException } from '@nestjs/common';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -923,12 +923,14 @@ describe('AiMediaService', () => {
   describe('saveUrlToFile image validation', () => {
     const configureStorage = (service: AiMediaService) => {
       const writeBuffer = vi.fn().mockResolvedValue('/uploads/org/image.png');
+      const removeFile = vi.fn().mockResolvedValue(undefined);
       const saveFile = vi.fn().mockResolvedValue({ id: 'image-file', path: '/uploads/org/image.png', name: 'image.png' });
       (service as any)._storageService = {
-        getLocalAdapterForOrg: vi.fn().mockResolvedValue({ writeBuffer }),
+        getLocalAdapterForOrg: vi.fn().mockResolvedValue({ writeBuffer, removeFile }),
+        assertWithinQuota: vi.fn().mockResolvedValue(undefined),
       };
       (service as any)._fileService = { saveFile };
-      return { writeBuffer, saveFile };
+      return { writeBuffer, removeFile, saveFile };
     };
 
     it('rejects an HTML response instead of storing it as a PNG', async () => {
@@ -983,6 +985,86 @@ describe('AiMediaService', () => {
       );
 
       expect(saveFile.mock.calls[0][6]).toEqual({ internal: 'design-asset' });
+    });
+  });
+
+  describe('saveUrlToFile storage headroom', () => {
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const dataUri = `data:image/png;base64,${png.toString('base64')}`;
+
+    function configureStorage(service: AiMediaService) {
+      const events: string[] = [];
+      const assertWithinQuota = vi.fn().mockImplementation(async () => {
+        events.push('quota');
+      });
+      const writeBuffer = vi.fn().mockImplementation(async () => {
+        events.push('write');
+        return '/uploads/org/image.png';
+      });
+      const removeFile = vi.fn().mockResolvedValue(undefined);
+      const saveFile = vi.fn().mockImplementation(async () => {
+        events.push('save');
+        return { id: 'image-file', path: '/uploads/org/image.png', name: 'generated-1.png' };
+      });
+      (service as any)._storageService = {
+        getLocalAdapterForOrg: vi.fn().mockResolvedValue({ writeBuffer, removeFile }),
+        assertWithinQuota,
+      };
+      (service as any)._fileService = { saveFile };
+      return { events, assertWithinQuota, writeBuffer, removeFile, saveFile };
+    }
+
+    it('checks the quota against the image bytes before writing and records the size', async () => {
+      const service = bareService();
+      const { events, assertWithinQuota, writeBuffer, saveFile } = configureStorage(service);
+
+      await expect(service.saveUrlToFile('org-1', dataUri, 'generated')).resolves.toEqual({
+        id: 'image-file',
+        path: '/uploads/org/image.png',
+        name: 'generated-1.png',
+      });
+
+      expect(assertWithinQuota).toHaveBeenCalledWith('org-1', png.length);
+      expect(writeBuffer).toHaveBeenCalledWith(png, 'image/png');
+      expect(saveFile.mock.calls[0][5]).toBe(png.length);
+      expect(events).toEqual(['quota', 'write', 'save']);
+    });
+
+    it('rejects an over-quota image before writing anything', async () => {
+      const service = bareService();
+      const { assertWithinQuota, writeBuffer, saveFile } = configureStorage(service);
+      assertWithinQuota.mockRejectedValue(
+        new HttpException('Hosted storage limit reached.', 402),
+      );
+
+      await expect(service.saveUrlToFile('org-1', dataUri, 'generated')).rejects.toThrow(
+        'Hosted storage limit reached.',
+      );
+      expect(writeBuffer).not.toHaveBeenCalled();
+      expect(saveFile).not.toHaveBeenCalled();
+    });
+
+    it('removes the written object when the file row fails to save', async () => {
+      const service = bareService();
+      const { removeFile, saveFile } = configureStorage(service);
+      const saveError = new Error('db down');
+      saveFile.mockRejectedValue(saveError);
+
+      await expect(service.saveUrlToFile('org-1', dataUri, 'generated')).rejects.toBe(saveError);
+      expect(removeFile).toHaveBeenCalledWith('/uploads/org/image.png');
+    });
+
+    it('rethrows the save error even when orphan cleanup fails', async () => {
+      const service = bareService();
+      const { removeFile, saveFile } = configureStorage(service);
+      const saveError = new Error('db down');
+      saveFile.mockRejectedValue(saveError);
+      removeFile.mockRejectedValue(new Error('storage down'));
+
+      await expect(service.saveUrlToFile('org-1', dataUri, 'generated')).rejects.toBe(saveError);
     });
   });
 

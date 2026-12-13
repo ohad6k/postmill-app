@@ -58,7 +58,8 @@ Fan-out mechanics (`notify`, :105-194):
 Convenience senders already on the service — use them when they fit instead of raw
 `notify`: `notifyPostPublishFailure`, `notifyPostPublished` (digest),
 `notifyChannelError`, `notifyFirstCommentUnsupported/Failed`,
-`notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyAnalyticsAnomaly` (digest),
+`notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyGeneratedImageNotSaved`,
+`notifyAnalyticsAnomaly` (digest),
 `notifyWeeklyAnalyticsSummary`, `notifyCommentDigest` (digest, escapes user content via
 `_escapeHtml`, NOTIF-01), `notifyStreakReminder` (:293-566), `notifySubscriptionCancellation`. Also `broadcast(orgId,
 BroadcastNotificationDto)` (:201-240): `announcements` category, `override: true`,
@@ -70,6 +71,12 @@ optional `targetUserIds`/`targetRoles` filters.
 24 hours before calling it, including when the ordinary failure notification is suppressed with
 `notify: false`. Redis and notification errors are best-effort and must not change job completion
 or failure behavior.
+
+`notifyGeneratedImageNotSaved(orgId, userId, reason)` is the durable record for a synchronous
+generation that was billed but could not be filed: `storage-quota` (hosted cap reached; links to
+`/billing`) or `save-failed` (links to `/files`). It uses the `media` category, is in-app only, and
+is addressed to the requesting user via `targetUserIds` + `metadata.requestedBy`. The caller treats
+it as best-effort — the save error is rethrown regardless, so the notice never masks the failure.
 
 ## The 10 categories — three lockstep places
 

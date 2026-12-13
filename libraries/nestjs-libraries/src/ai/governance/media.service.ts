@@ -748,18 +748,36 @@ export class AiMediaService {
     }
     const adapter = await this._storageService.getLocalAdapterForOrg(orgId, true);
     const { bytes, ext, mime } = await readValidatedImageSource(url);
+    // Check the hosted quota against the real byte count BEFORE the object is
+    // written. saveFile used to be the only check, and it ran after this write
+    // with no incoming size: an org already at its cap was refused 402 with the
+    // image bytes already stored (and never removed), and a generated image
+    // never moved the meter. Passing the bytes lets both checks see the write.
+    await this._storageService.assertWithinQuota(orgId, bytes.length);
     const path = await adapter.writeBuffer(bytes, mime);
     const fileName = `${namePrefix}-${Date.now()}.${ext}`;
-    const saved = await this._fileService.saveFile(
-      orgId,
-      fileName,
-      path,
-      fileName,
-      undefined,
-      undefined,
-      { internal: options.internal },
-    );
-    return { id: saved.id, path: saved.path, name: saved.name };
+    try {
+      const saved = await this._fileService.saveFile(
+        orgId,
+        fileName,
+        path,
+        fileName,
+        undefined,
+        bytes.length,
+        { internal: options.internal },
+      );
+      return { id: saved.id, path: saved.path, name: saved.name };
+    } catch (err) {
+      // The object is already on the storage backend. A failed row save must
+      // not leave it orphaned — it would consume quota that Files cannot show
+      // or delete. Best-effort: rethrow the save error regardless.
+      await adapter.removeFile(path).catch((cleanupErr) => {
+        this._logger.warn(
+          `Failed to remove orphaned image object ${path}: ${(cleanupErr as Error).message}`,
+        );
+      });
+      throw err;
+    }
   }
 
   async listVoicesCached(
