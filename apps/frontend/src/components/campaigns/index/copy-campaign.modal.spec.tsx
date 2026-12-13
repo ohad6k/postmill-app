@@ -129,6 +129,37 @@ describe('CopyCampaignModal', () => {
     expect(h.routerPush).not.toHaveBeenCalled();
   });
 
+  it('treats a 2xx with an unreadable body as copied and falls back to the campaigns list', async () => {
+    h.fetchImpl = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        status: 201,
+        json: async () => {
+          throw new SyntaxError('Unexpected token < in JSON');
+        },
+      })
+    );
+
+    renderModal();
+    await clickCopy();
+
+    // The server already created the campaign, so a body that cannot be read
+    // must not be reported as a failed copy.
+    await waitFor(() =>
+      expect(h.toasterShow).toHaveBeenCalledWith('Campaign copied', 'success')
+    );
+    expect(h.toasterShow).not.toHaveBeenCalledWith(
+      'Failed to copy campaign',
+      'warning'
+    );
+    expect(h.fetchImpl).toHaveBeenCalledTimes(1);
+    expect(h.onDone).toHaveBeenCalledTimes(1);
+    expect(h.closeAll).toHaveBeenCalledTimes(1);
+    // No id to deep-link to, so land on the list instead of inviting a retry.
+    expect(h.routerPush).toHaveBeenCalledWith('/campaigns');
+    expect(copyButton().getAttribute('aria-busy')).toBeNull();
+  });
+
   it('lets the user retry after a rejected request without reopening the modal', async () => {
     const fetchMock = vi
       .fn()

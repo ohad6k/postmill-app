@@ -31,8 +31,10 @@ export const CopyCampaignModal: FC<{ campaignId: string; name: string; onDone: (
 
   const copy = useCallback(async () => {
     setLoading(true);
+
+    let res: Response;
     try {
-      const res = await fetch(`/campaigns/${campaignId}/copy`, {
+      res = await fetch(`/campaigns/${campaignId}/copy`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -41,25 +43,38 @@ export const CopyCampaignModal: FC<{ campaignId: string; name: string; onDone: (
           resetSchedule,
         }),
       });
-
-      if (!res.ok) {
-        toast.show(t('failed_to_copy_campaign', 'Failed to copy campaign'), 'warning');
-        return;
-      }
-
-      const data = await res.json();
-      toast.show(t('campaign_copied', 'Campaign copied'), 'success');
-      onDone();
-      modals.closeAll();
-      router.push(`/campaigns/${data.id}`);
     } catch {
       // Network failures (offline, DNS, connection reset) reject the fetch and
       // otherwise leave the modal in a permanent pending state. Treat them like
       // any other failed response and let the user retry in place.
       toast.show(t('failed_to_copy_campaign', 'Failed to copy campaign'), 'warning');
+      return;
     } finally {
       setLoading(false);
     }
+
+    if (!res.ok) {
+      toast.show(t('failed_to_copy_campaign', 'Failed to copy campaign'), 'warning');
+      return;
+    }
+
+    // The server has already created the campaign and cloned its drafts before
+    // responding, so a 2xx is a completed copy even when the body cannot be
+    // read (connection reset, truncated or non-JSON body). Fall back to the
+    // campaigns list when there is no new id instead of reporting a failure and
+    // inviting a duplicate retry.
+    let copiedId: string | undefined;
+    try {
+      const data = await res.json();
+      copiedId = typeof data?.id === 'string' && data.id ? data.id : undefined;
+    } catch {
+      copiedId = undefined;
+    }
+
+    toast.show(t('campaign_copied', 'Campaign copied'), 'success');
+    onDone();
+    modals.closeAll();
+    router.push(copiedId ? `/campaigns/${copiedId}` : '/campaigns');
   }, [campaignId, copyName, fetch, modals, onDone, resetSchedule, router, shiftDates, t, toast]);
 
   return (
