@@ -24,6 +24,16 @@ import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/d
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
+class SaveMediaError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'SaveMediaError';
+  }
+}
+
 type UploadLimits = {
   maxBytes: number;
   image: { maxBytes: number };
@@ -439,34 +449,94 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+        const fallbackMessage = tRef.current(
+          'upload_save_failed',
+          'Could not save the uploaded media.'
+        );
+
+        // /files/save-media persists each file as its own row, so saving the
+        // batch in parallel with Promise.all would discard the rows that
+        // already landed when a later call fails. Save every result
+        // independently, confirm the files that were saved, and name the ones
+        // that were not.
+        const settled = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+            if (!response.ok) {
+              throw new SaveMediaError(
+                await readErrorMessage(response, fallbackMessage),
+                response.status
+              );
+            }
+            return { file: await response.json(), order };
+          })
+        );
+
+        const savedFiles = settled
+          .flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
           )
-        )
           .sort((a, b) => {
             return a.order - b.order;
           })
           .map((p) => p.file);
 
+        const failedFiles = settled.flatMap((result, index) => {
+          if (result.status === 'fulfilled') {
+            return [];
+          }
+          return [
+            {
+              name: toSave[index].name,
+              message:
+                result.reason instanceof SaveMediaError
+                  ? result.reason.message
+                  : fallbackMessage,
+            },
+          ];
+        });
+
+        // The batch is settled either way: an error envelope must never be
+        // attached as saved media, and the composer must not stay locked. A
+        // 402/406 has already shown its billing/trial dialog via the fetch
+        // wrapper, which now always settles the response.
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+
+        if (failedFiles.length === 0 || savedFiles.length > 0) {
+          for (const savedFile of savedFiles) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          callbacksRef.current.onUploadSuccess(savedFiles);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+
+        if (failedFiles.length > 0) {
+          // A single-file batch keeps the server's specific reason. A batch
+          // with several files reports how many were saved and which ones were
+          // not, so a completed file is never left for the user to discover in
+          // the Files library.
+          toastRef.current.show(
+            toSave.length > 1
+              ? tRef.current(
+                  'upload_save_partial',
+                  'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                  {
+                    saved: savedFiles.length,
+                    total: toSave.length,
+                    files: failedFiles.map((file) => file.name).join(', '),
+                  }
+                )
+              : failedFiles[0].message,
+            'warning'
+          );
+        }
         return;
       }
 
