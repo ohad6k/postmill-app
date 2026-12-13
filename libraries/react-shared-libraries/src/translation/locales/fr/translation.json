@@ -4411,6 +4411,8 @@
   "file_size_kb": "{{size}} Ko",
   "file_size_mb": "{{size}} Mo",
   "upload_max_size_toast": "Taille maximale autorisée : {{size}} Mo.",
+  "upload_save_unconfirmed": "{{saved}} sur {{total}} fichiers enregistrés. Confirmation impossible : {{files}}",
+  "upload_save_unconfirmed_single": "Impossible de confirmer l'enregistrement du média téléversé « {{file}} ».",
   "stock_import_fallback": "stock-import",
   "ai_image": "Image IA",
   "ai_video": "Vidéo IA",

@@ -439,34 +439,77 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
+        // A dropped connection (or a truncated body) rejects instead of
+        // settling with an envelope. One failed save must not discard the
+        // siblings that did persist, leave the composer locked, or hide the
+        // file whose persistence could not be confirmed.
+        const saveResults = await Promise.all(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            try {
+              const response = await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              });
+              return { name, order, file: await response.json() };
+            } catch {
+              return { name, order, file: null };
+            }
           })
-          .map((p) => p.file);
+        );
+
+        const savedRows = saveResults
+          .flatMap((result) => (result.file ? [result] : []))
+          .sort((a, b) => a.order - b.order)
+          .map((row) => row.file);
+
+        const unconfirmedNames = saveResults.flatMap((result) =>
+          result.file ? [] : [result.name]
+        );
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
+
+        // Warn before invoking the host callbacks so a throwing callback cannot
+        // suppress the only signal that part of the batch was not confirmed.
+        if (unconfirmedNames.length > 0) {
+          const unconfirmed = unconfirmedNames.join(', ');
+          toastRef.current.show(
+            toSave.length > 1
+              ? tRef.current(
+                  'upload_save_unconfirmed',
+                  'Saved {{saved}} of {{total}} files. Could not confirm: {{files}}',
+                  {
+                    saved: savedRows.length,
+                    total: toSave.length,
+                    files: unconfirmed,
+                    interpolation: { escapeValue: false },
+                  }
+                )
+              : tRef.current(
+                  'upload_save_unconfirmed_single',
+                  'Could not confirm the uploaded media "{{file}}".',
+                  {
+                    file: unconfirmed,
+                    interpolation: { escapeValue: false },
+                  }
+                ),
+            'warning'
+          );
+        }
+
+        for (const savedFile of savedRows) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+
+        // Never confirm an empty batch: the host treats the callback as proof
+        // that at least one result reached Files.
+        if (savedRows.length > 0) {
+          callbacksRef.current.onUploadSuccess(savedRows);
+        }
         return;
       }
 
