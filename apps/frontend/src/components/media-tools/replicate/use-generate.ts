@@ -126,7 +126,6 @@ export function useGenerate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           modelId: model.id,
-          versionId: model.versionId || undefined,
           input,
           operation,
           folderId: store.saveFolderId,

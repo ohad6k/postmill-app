@@ -117,7 +117,6 @@ export class ReplicateStudioController {
     if (body.operation === 'video' || body.operation === 'image') {
       return this._runner.runAsync(org.id, user.id, {
         modelId: body.modelId,
-        versionId: body.versionId,
         input: body.input,
         folderId: body.folderId,
         operation: body.operation,
@@ -127,7 +126,6 @@ export class ReplicateStudioController {
     // Audio: no gate, no credit consumption
     return this._runner.runAsync(org.id, user.id, {
       modelId: body.modelId,
-      versionId: body.versionId,
       input: body.input,
       folderId: body.folderId,
       operation: body.operation,
