@@ -174,4 +174,25 @@ describe('CollaborationGateway socket auth', () => {
     expect(gateway.getConnectedCount('org-a:design')).toBe(0);
     socket.close();
   });
+
+  it('never joins an org the caller is not an active member of', async () => {
+    users.getUserById.mockResolvedValue(makeUser());
+    orgs.getOrgsByUserId.mockResolvedValue([
+      makeOrg('org-a'),
+      makeOrg('org-b'),
+    ]);
+
+    // A forged/stale `showorg` must not widen access: the resolver falls back
+    // to the caller's first active org, exactly like HTTP.
+    const { socket, firstMessage } = connect({
+      token: 'valid-token',
+      cookie: 'showorg=org-not-a-member',
+    });
+    await firstMessage;
+
+    expect(gateway.getConnectedCount('org-a:design')).toBe(1);
+    expect(gateway.getConnectedCount('org-b:design')).toBe(0);
+    expect(gateway.getConnectedCount('org-not-a-member:design')).toBe(0);
+    socket.close();
+  });
 });
