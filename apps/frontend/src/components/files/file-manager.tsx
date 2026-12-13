@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@postmill-ai/helpers/utils/custom.fetch';
 import { useDebounce } from 'use-debounce';
@@ -377,6 +377,17 @@ export const FileManager: FC<{
     mutateFolders();
   }, [mutate, mutateFolders]);
 
+  // The empty-state uploader unmounts when the folder changes, so its completion
+  // callback would otherwise close over the folder that was open when the
+  // upload started. Read the browse state through refs so a batch that finishes
+  // after navigation is judged against the folder that is open now.
+  const selectedFolderIdRef = useRef(selectedFolderId);
+  const foldersDataRef = useRef(foldersData);
+  useEffect(() => {
+    selectedFolderIdRef.current = selectedFolderId;
+    foldersDataRef.current = foldersData;
+  }, [selectedFolderId, foldersData]);
+
   /**
    * Uploads are filed into the folder that was open when each file was added.
    * The batch can finish after the user has navigated elsewhere, so revalidating
@@ -398,9 +409,8 @@ export const FileManager: FC<{
       }
 
       const [folderId] = [...folderIds];
-      const folder = folderId
-        ? findFolder(foldersData || [], folderId)
-        : null;
+      const folders = foldersDataRef.current || [];
+      const folder = folderId ? findFolder(folders, folderId) : null;
       const folderName = folder?.name ?? (folderId ? null : t('all_files', 'All Files'));
 
       if (!folderName) {
@@ -411,9 +421,9 @@ export const FileManager: FC<{
         return;
       }
 
-      const movedAway = folderId !== selectedFolderId;
+      const movedAway = folderId !== selectedFolderIdRef.current;
       const path = folderId
-        ? ancestorsOf(foldersData || [], folderId).map((f) => encodeURIComponent(f.name))
+        ? ancestorsOf(folders, folderId).map((f) => encodeURIComponent(f.name))
         : [];
       const href = folderId
         ? path.length
@@ -434,7 +444,7 @@ export const FileManager: FC<{
         movedAway ? t('open_folder', 'Open folder') : undefined
       );
     },
-    [foldersData, refresh, selectedFolderId, t, toaster]
+    [refresh, t, toaster]
   );
 
   const moveFileToFolder = useCallback(
