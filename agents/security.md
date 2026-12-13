@@ -205,6 +205,11 @@ enforcement point (exact file/symbol). Cross-refs: `agents/backend.md`,
   cookie (:20-30) — header/API-key clients are exempt; double-submit compare of
   `csrf_token` cookie vs `x-csrf-token` header with `crypto.timingSafeEqual`; mismatch
   → 403.
+- WebSocket upgrades bypass the HTTP CORS middleware, and the `auth` cookie is
+  `SameSite=None`, so `/collaboration` handshakes are origin-checked in
+  `CollaborationGateway.initialize`: a missing or non-matching `Origin` is closed with
+  `4003` before authentication or a room join. The allowlist is `FRONTEND_URL` plus
+  the optional `MAIN_URL`, matching the `/ai-designer` namespace.
 
 ## Global ValidationPipe
 

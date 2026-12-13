@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as http from 'http';
-import * as ws from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 
 interface RoomClients {
-  clients: Set<ws.WebSocket>;
+  clients: Set<WebSocket>;
   ydoc: Y.Doc;
   cleanupTimer?: ReturnType<typeof setTimeout>;
 }
@@ -12,14 +12,33 @@ interface RoomClients {
 @Injectable()
 export class CollaborationGateway {
   private readonly logger = new Logger(CollaborationGateway.name);
-  private wss: ws.Server | null = null;
+  private wss: WebSocketServer | null = null;
   private rooms = new Map<string, RoomClients>();
-  private clientRoom = new WeakMap<ws.WebSocket, string>();
+  private clientRoom = new WeakMap<WebSocket, string>();
 
   initialize(server: http.Server, auth?: (token: string) => Promise<{userId: string; orgId: string} | null>) {
-    this.wss = new ws.Server({ server, path: '/collaboration' });
+    this.wss = new WebSocketServer({ server, path: '/collaboration' });
+
+    // A raw WebSocket upgrade bypasses the HTTP CORS middleware, and the auth
+    // cookie is SameSite=None so a foreign page can make the browser send it.
+    // Accept only the configured app origins, exactly like the /ai-designer
+    // namespace; anything else is closed before auth or a room join.
+    const allowedOrigins = this._allowedOrigins();
+    if (!allowedOrigins.size) {
+      this.logger.warn(
+        'Both FRONTEND_URL and MAIN_URL are unset: every /collaboration handshake will be rejected.'
+      );
+    }
 
     this.wss.on('connection', (socket, req) => {
+      if (!this._isAllowedOrigin(req.headers.origin, allowedOrigins)) {
+        this.logger.warn(
+          `Collaboration: rejected handshake from origin=${req.headers.origin?.slice(0, 200) ?? '(none)'}`
+        );
+        socket.close(4003, 'Invalid origin');
+        return;
+      }
+
       const url = new URL(req.url || '/', `http://${req.headers.host}`);
       const token = url.searchParams.get('token') || this._extractTokenFromCookie(req);
 
@@ -53,7 +72,20 @@ export class CollaborationGateway {
     await new Promise<void>((resolve) => wss.close(() => resolve()));
   }
 
-  private _handleConnection(socket: ws.WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
+  private _allowedOrigins(): Set<string> {
+    return new Set(
+      [process.env.FRONTEND_URL, process.env.MAIN_URL]
+        .filter((origin): origin is string => Boolean(origin && origin.trim()))
+        .map((origin) => origin.trim().replace(/\/+$/, ''))
+    );
+  }
+
+  private _isAllowedOrigin(origin: string | undefined, allowed: Set<string>): boolean {
+    if (!origin) return false;
+    return allowed.has(origin.replace(/\/+$/, ''));
+  }
+
+  private _handleConnection(socket: WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
       const rawRoom = url.searchParams.get('room') || 'default';
       const roomName = orgId ? `${orgId}:${rawRoom}` : rawRoom;
 
@@ -86,7 +118,7 @@ export class CollaborationGateway {
           Y.applyUpdate(r.ydoc, update);
 
           r.clients.forEach((client) => {
-            if (client !== socket && client.readyState === ws.WebSocket.OPEN) {
+            if (client !== socket && client.readyState === WebSocket.OPEN) {
               client.send(data);
             }
           });
@@ -122,7 +154,7 @@ export class CollaborationGateway {
     const room = this.rooms.get(roomName);
     if (!room) return 0;
     return Array.from(room.clients).filter(
-      (c) => c.readyState === ws.WebSocket.OPEN
+      (c) => c.readyState === WebSocket.OPEN
     ).length;
   }
 
