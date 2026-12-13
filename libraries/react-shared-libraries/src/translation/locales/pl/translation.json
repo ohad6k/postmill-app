@@ -6169,6 +6169,7 @@
   "upgrade_now": "Zaktualizuj teraz",
   "write_a_reply": "Napisz odpowiedź...",
   "designer_preflight_safe_zone": "Tekst nakłada się na {{zone}} w {{target}}",
+  "designer_preflight_text_overlap": "Tekst nakłada się na inny tekst w {{target}}",
   "designer_preflight_low_contrast": "Niski kontrast ({{ratio}}:1) w {{target}}",
   "designer_preflight_missing_media": "Brak źródła multimediów w {{target}}",
   "designer_preflight_unassessed_contrast_image": "Kontrast wymaga sprawdzenia wizualnego na obrazie w {{target}}",

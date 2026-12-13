@@ -6087,6 +6087,7 @@
   "upgrade_now": "Şimdi yükselt",
   "write_a_reply": "Bir yanıt yaz...",
   "designer_preflight_safe_zone": "Metin {{target}} üzerinde {{zone}} ile çakışıyor",
+  "designer_preflight_text_overlap": "Metin {{target}} üzerinde başka bir metinle çakışıyor",
   "designer_preflight_low_contrast": "{{target}} üzerinde düşük kontrast ({{ratio}}:1)",
   "designer_preflight_missing_media": "{{target}} üzerinde medya kaynağı eksik",
   "designer_preflight_unassessed_contrast_image": "{{target}} üzerinde bir görseldeki kontrast görsel olarak incelenmeli",

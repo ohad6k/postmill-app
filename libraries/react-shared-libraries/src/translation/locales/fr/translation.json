@@ -6092,6 +6092,7 @@
   "upgrade_now": "Mettre à niveau maintenant",
   "write_a_reply": "Écrire une réponse...",
   "designer_preflight_safe_zone": "Le texte chevauche {{zone}} sur {{target}}",
+  "designer_preflight_text_overlap": "Le texte chevauche un autre texte sur {{target}}",
   "designer_preflight_low_contrast": "Contraste faible ({{ratio}}:1) sur {{target}}",
   "designer_preflight_missing_media": "La source du média est manquante sur {{target}}",
   "designer_preflight_unassessed_contrast_image": "Le contraste doit être vérifié visuellement sur une image sur {{target}}",

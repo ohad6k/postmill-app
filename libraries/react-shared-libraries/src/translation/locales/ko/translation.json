@@ -6087,6 +6087,7 @@
   "upgrade_now": "지금 업그레이드",
   "write_a_reply": "답글을 작성하세요...",
   "designer_preflight_safe_zone": "{{target}}의 {{zone}}과(와) 텍스트가 겹칩니다",
+  "designer_preflight_text_overlap": "{{target}}에서 텍스트가 다른 텍스트와 겹칩니다",
   "designer_preflight_low_contrast": "{{target}}의 대비가 낮음({{ratio}}:1)",
   "designer_preflight_missing_media": "{{target}}의 미디어 소스가 없습니다",
   "designer_preflight_unassessed_contrast_image": "{{target}}의 이미지 위 대비를 시각적으로 검토해야 합니다",

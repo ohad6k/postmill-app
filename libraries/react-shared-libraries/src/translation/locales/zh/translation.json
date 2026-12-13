@@ -6087,6 +6087,7 @@
   "upgrade_now": "立即升级",
   "write_a_reply": "写一条回复...",
   "designer_preflight_safe_zone": "{{target}} 上的文字与{{zone}}重叠",
+  "designer_preflight_text_overlap": "{{target}} 上的文字与其他文字重叠",
   "designer_preflight_low_contrast": "{{target}} 上的对比度过低（{{ratio}}:1）",
   "designer_preflight_missing_media": "{{target}} 上的媒体源缺失",
   "designer_preflight_unassessed_contrast_image": "{{target}} 上图像中的对比度需要目视检查",

@@ -6087,6 +6087,7 @@
   "upgrade_now": "Tingkatkan sekarang",
   "write_a_reply": "Tulis balasan...",
   "designer_preflight_safe_zone": "Teks tumpang tindih dengan {{zone}} pada {{target}}",
+  "designer_preflight_text_overlap": "Teks bertumpang tindih dengan teks lain di {{target}}",
   "designer_preflight_low_contrast": "Kontras rendah ({{ratio}}:1) pada {{target}}",
   "designer_preflight_missing_media": "Sumber media tidak ditemukan pada {{target}}",
   "designer_preflight_unassessed_contrast_image": "Kontras perlu ditinjau secara visual di atas gambar pada {{target}}",

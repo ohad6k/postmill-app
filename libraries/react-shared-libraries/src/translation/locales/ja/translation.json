@@ -6087,6 +6087,7 @@
   "upgrade_now": "今すぐアップグレード",
   "write_a_reply": "返信を書く...",
   "designer_preflight_safe_zone": "テキストが{{target}}の{{zone}}と重なっています",
+  "designer_preflight_text_overlap": "テキストが{{target}}の別のテキストと重なっています",
   "designer_preflight_low_contrast": "{{target}}のコントラストが低すぎます（{{ratio}}:1）",
   "designer_preflight_missing_media": "{{target}}のメディアソースが見つかりません",
   "designer_preflight_unassessed_contrast_image": "{{target}}の画像上のコントラストは目視で確認してください",

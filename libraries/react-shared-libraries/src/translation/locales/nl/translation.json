@@ -6087,6 +6087,7 @@
   "upgrade_now": "Nu upgraden",
   "write_a_reply": "Schrijf een reactie...",
   "designer_preflight_safe_zone": "Tekst overlapt {{zone}} op {{target}}",
+  "designer_preflight_text_overlap": "Tekst overlapt andere tekst op {{target}}",
   "designer_preflight_low_contrast": "Laag contrast ({{ratio}}:1) op {{target}}",
   "designer_preflight_missing_media": "Mediabron ontbreekt op {{target}}",
   "designer_preflight_unassessed_contrast_image": "Contrast moet visueel worden gecontroleerd op een afbeelding op {{target}}",

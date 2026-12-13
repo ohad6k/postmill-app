@@ -6087,6 +6087,7 @@
   "upgrade_now": "Jetzt upgraden",
   "write_a_reply": "Eine Antwort schreiben...",
   "designer_preflight_safe_zone": "Text überlappt {{zone}} auf {{target}}",
+  "designer_preflight_text_overlap": "Text überlappt anderen Text auf {{target}}",
   "designer_preflight_low_contrast": "Geringer Kontrast ({{ratio}}:1) auf {{target}}",
   "designer_preflight_missing_media": "Medienquelle fehlt auf {{target}}",
   "designer_preflight_unassessed_contrast_image": "Kontrast muss über einem Bild auf {{target}} visuell geprüft werden",

@@ -6157,6 +6157,7 @@
   "upgrade_now": "Обновить сейчас",
   "write_a_reply": "Написать ответ...",
   "designer_preflight_safe_zone": "Текст перекрывает {{zone}} на {{target}}",
+  "designer_preflight_text_overlap": "Текст перекрывает другой текст на {{target}}",
   "designer_preflight_low_contrast": "Низкий контраст ({{ratio}}:1) на {{target}}",
   "designer_preflight_missing_media": "Источник медиа отсутствует на {{target}}",
   "designer_preflight_unassessed_contrast_image": "Контраст требует визуальной проверки на изображении на {{target}}",

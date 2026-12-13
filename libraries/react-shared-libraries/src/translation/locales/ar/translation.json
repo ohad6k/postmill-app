@@ -6227,6 +6227,7 @@
   "upgrade_now": "ترقية الآن",
   "write_a_reply": "اكتب ردًا...",
   "designer_preflight_safe_zone": "يتداخل النص مع {{zone}} على {{target}}",
+  "designer_preflight_text_overlap": "يتداخل النص مع نص آخر على {{target}}",
   "designer_preflight_low_contrast": "تباين منخفض ({{ratio}}:1) على {{target}}",
   "designer_preflight_missing_media": "مصدر الوسائط مفقود على {{target}}",
   "designer_preflight_unassessed_contrast_image": "يحتاج التباين إلى مراجعة بصرية فوق صورة على {{target}}",
