@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FC, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { FC, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { useFetch } from '@postmill-ai/helpers/utils/custom.fetch';
 import { useDebounce } from 'use-debounce';
@@ -278,6 +278,14 @@ export const FileManager: FC<{
       : null
     : manualFolderId;
 
+  // Upload callbacks can outlive the render that created them: the empty-state
+  // uploader unmounts when the folder changes, so its completion handler must
+  // compare against the folder that is open now, not the one it mounted under.
+  const selectedFolderIdRef = useRef(selectedFolderId);
+  useEffect(() => {
+    selectedFolderIdRef.current = selectedFolderId;
+  }, [selectedFolderId]);
+
   // Whichever way the folder changed — a click, a deep link, Back — the browse
   // state it belonged to is stale. Adjusting during render (rather than in an
   // effect) keeps the request that follows from ever using the old page.
@@ -402,7 +410,7 @@ export const FileManager: FC<{
         if (!file?.id) continue;
         const folderId = file.folderId ?? null;
         // A batch that landed in the open folder is already visible in the grid.
-        if (folderId === selectedFolderId) continue;
+        if (folderId === selectedFolderIdRef.current) continue;
         destinations.add(folderId);
       }
       if (destinations.size === 0) return;
@@ -420,7 +428,7 @@ export const FileManager: FC<{
         };
       });
     },
-    [refresh, selectedFolderId]
+    [refresh]
   );
 
   const openUploadDestination = useCallback(
@@ -966,7 +974,7 @@ export const FileManager: FC<{
               ) : standalone && canCreateMedia ? (
                 <FileUploader
                   folderId={selectedFolderId}
-                  onUploadComplete={refresh}
+                  onUploadComplete={handleUploadComplete}
                   variant="header"
                   label={t('upload_your_first_file', 'Upload your first file')}
                 />
