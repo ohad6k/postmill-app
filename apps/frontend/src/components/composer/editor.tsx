@@ -730,9 +730,17 @@ export const Editor: FC<{
   const uppy = useUppyUploader({
     onUploadSuccess: (result: any) => {
       appendImages(result);
-      uppy.clear();
+      // The uploader removes only the completed batch's files. Clearing the
+      // whole queue here would delete a second batch that is still uploading,
+      // and the partial-failure path needs its saved rows to reach this handler.
     },
     allowedFileTypes: 'image/*,video/mp4',
+    // A failed file must not clear the siblings the upload endpoint already
+    // saved; keep the batch so completion can deliver them.
+    preserveFilesOnError: true,
+    // The composer cannot show the failed file once its upload overlay hides,
+    // so keep a persistent notice that names Files.
+    notifySavedFilesOnPartialFailure: true,
     onStart: () => {},
     onEnd: () => setLoading(false),
   });
