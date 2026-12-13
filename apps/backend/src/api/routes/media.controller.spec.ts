@@ -7,9 +7,22 @@ vi.mock('@postmill-ai/nestjs-libraries/redis/redis.service', () => ({
   ioRedis: { get: vi.fn(), set: vi.fn(), keys: vi.fn(), del: vi.fn() },
 }));
 
+// The STT routes fetch the audio URL before paying for a transcription. Stub it
+// so the budget-refusal test reaches AiMediaService without a network call.
+vi.mock('@postmill-ai/nestjs-libraries/dtos/webhooks/safe.fetch', () => ({
+  safeFetch: vi.fn(async () => ({
+    ok: true,
+    arrayBuffer: async () => new ArrayBuffer(8),
+  })),
+}));
+
 import { BadRequestException, HttpStatus } from '@nestjs/common';
+import { EXCEPTION_FILTERS_METADATA } from '@nestjs/common/constants';
 import { MediaController } from './media.controller';
+import { MediaCapabilityFilter } from './media-capability.filter';
+import { MediaBudgetFilter } from './media-budget.filter';
 // Import from the SAME module the controller catches against so `instanceof` holds.
+import { BudgetExceeded } from '@postmill-ai/nestjs-libraries/ai/governance/errors';
 import { DefaultNotConfiguredError } from '@postmill-ai/nestjs-libraries/ai/defaults/ai-defaults.service';
 
 const org = { id: 'org-1' } as any;
@@ -541,6 +554,58 @@ describe('MediaController — Designer AI-media routes', () => {
       await expect(controller.getMediaJob(org, 'job-3')).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
       });
+    });
+  });
+});
+
+// KAN-1650: AiMediaService checks the budget before the adapter try/catch, so
+// BudgetExceeded escapes the service. A classic media route that only carried
+// MediaCapabilityFilter handed it to the global SentryReportFilter — a 500 and
+// a Sentry issue. It must answer the same 429 BudgetExceeded envelope as the
+// other budget-aware AI surfaces.
+describe('MediaController — budget refusal wiring', () => {
+  const makeHost = () => {
+    const json = vi.fn();
+    const status = vi.fn().mockReturnValue({ json });
+    const response = { status, json };
+    return {
+      host: {
+        switchToHttp: () => ({ getResponse: () => response }),
+      } as any,
+      status,
+      json,
+    };
+  };
+
+  it('attaches the budget-refusal filter to the controller', () => {
+    const filters =
+      Reflect.getMetadata(EXCEPTION_FILTERS_METADATA, MediaController) ?? [];
+
+    expect(filters).toContain(MediaCapabilityFilter);
+    expect(filters).toContain(MediaBudgetFilter);
+  });
+
+  it('answers a budget refusal from the classic STT route with 429', async () => {
+    const refusal = new BudgetExceeded('org_budget_exceeded', 'media', 'org-1');
+    const { controller } = build(
+      {},
+      { speechToText: vi.fn().mockRejectedValue(refusal) },
+    );
+
+    // The refusal escapes the handler untouched — no route-level wrapping — so
+    // the registered filter is what decides the response.
+    await expect(
+      controller.speechToText(org, 'https://cdn.example/a.mp3'),
+    ).rejects.toBe(refusal);
+
+    const { host, status, json } = makeHost();
+    new MediaBudgetFilter().catch(refusal, host);
+
+    expect(status).toHaveBeenCalledWith(429);
+    expect(json).toHaveBeenCalledWith({
+      statusCode: 429,
+      error: 'BudgetExceeded',
+      message: 'org_budget_exceeded',
     });
   });
 });
