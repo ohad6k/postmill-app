@@ -57,7 +57,7 @@ Fan-out mechanics (`notify`, :105-194):
 
 Convenience senders already on the service — use them when they fit instead of raw
 `notify`: `notifyPostPublishFailure`, `notifyPostPublished` (digest),
-`notifyChannelError`, `notifyFirstCommentUnsupported/Failed`,
+`notifyPostRescheduleFailure`, `notifyChannelError`, `notifyFirstCommentUnsupported/Failed`,
 `notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyAnalyticsAnomaly` (digest),
 `notifyWeeklyAnalyticsSummary`, `notifyCommentDigest` (digest, escapes user content via
 `_escapeHtml`, NOTIF-01), `notifyStreakReminder` (:293-566), `notifySubscriptionCancellation`. Also `broadcast(orgId,
