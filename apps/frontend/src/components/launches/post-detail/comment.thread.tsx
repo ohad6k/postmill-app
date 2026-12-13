@@ -327,18 +327,31 @@ export const CommentThread: FC<CommentThreadProps> = ({
     if (!allComments.length) return { topLevel: [] as SocialComment[], childrenMap: {} as Record<string, SocialComment[]> };
     const topLevel: SocialComment[] = [];
     const childrenMap: Record<string, SocialComment[]> = {};
+    // Rendering starts from parentless rows and can only reach a reply through
+    // an already-rendered parent, so a reply whose parent is not part of the
+    // loaded pages would never appear. Comments are paged newest-first, and the
+    // parent can also have been pruned/deleted since it was synced. Some
+    // channels (e.g. Telegram, Slack, Bluesky) anchor every direct comment to
+    // the post's platform id, which is never a comment row at all.
+    //
+    // Treat those rows as top-level instead of dropping them; when a later page
+    // brings the real parent in, the row nests under it again on the next render.
+    const loadedPlatformCommentIds = new Set(allComments.map((c) => c.platformCommentId));
     for (const c of allComments) {
-      if (!c.parentPlatformCommentId) {
+      const parent = c.parentPlatformCommentId;
+      const parentIsLoaded = !!parent && loadedPlatformCommentIds.has(parent);
+      const parentIsPostAnchor = !!parent && !!releaseId && parent === releaseId;
+      if (!parent || parentIsPostAnchor || !parentIsLoaded) {
         topLevel.push(c);
       } else {
-        if (!childrenMap[c.parentPlatformCommentId]) {
-          childrenMap[c.parentPlatformCommentId] = [];
+        if (!childrenMap[parent]) {
+          childrenMap[parent] = [];
         }
-        childrenMap[c.parentPlatformCommentId].push(c);
+        childrenMap[parent].push(c);
       }
     }
     return { topLevel, childrenMap };
-  }, [allComments]);
+  }, [allComments, releaseId]);
 
   const loadMore = useCallback(async () => {
     if (!moreCursor || loadingMore) return;
