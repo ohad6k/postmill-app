@@ -132,6 +132,7 @@ export default defineConfig({
       'src/components/composer/manage.modal.spec.{ts,tsx}',
       'src/components/composer/modal.wrapper.component.spec.{ts,tsx}',
       'src/components/composer/editor.spec.{ts,tsx}',
+      'src/components/composer/editor.media.spec.{ts,tsx}',
       'src/components/composer/composer.spec.{ts,tsx}',
       'src/components/composer/text-style-picker.spec.{ts,tsx}',
       'src/components/composer/editor.spec.{ts,tsx}',
