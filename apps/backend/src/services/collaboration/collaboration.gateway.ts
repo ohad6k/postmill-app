@@ -17,7 +17,7 @@ export class CollaborationGateway {
   private clientRoom = new WeakMap<ws.WebSocket, string>();
 
   initialize(server: http.Server, auth?: (token: string) => Promise<{userId: string; orgId: string} | null>) {
-    this.wss = new ws.Server({ server, path: '/collaboration' });
+    this.wss = new ws.WebSocketServer({ server, path: '/collaboration' });
 
     this.wss.on('connection', (socket, req) => {
       const url = new URL(req.url || '/', `http://${req.headers.host}`);
@@ -25,17 +25,29 @@ export class CollaborationGateway {
 
       if (auth) {
         if (!token) {
-          socket.close(4001, 'Authentication required');
+          this._closeSocket(socket, 4001, 'Authentication required');
           return;
         }
         auth(token).then((user) => {
+          // The client can navigate away, close the tab, or drop the connection while
+          // authentication is in flight. A join after that close would add the dead
+          // socket to the room's client set, send on a closed socket, and attach the
+          // `close` listener after the close event already fired — so the cleanup
+          // timer is never armed and the room stays retained forever. Discard the
+          // resolved authentication state instead of joining.
+          if (socket.readyState !== ws.WebSocket.OPEN) {
+            this.logger.debug(
+              'Collaboration: discarding a connection that closed during authentication'
+            );
+            return;
+          }
           if (!user) {
-            socket.close(4002, 'Invalid token');
+            this._closeSocket(socket, 4002, 'Invalid token');
             return;
           }
           this._handleConnection(socket, req, url, user.orgId);
         }).catch(() => {
-          socket.close(4002, 'Invalid token');
+          this._closeSocket(socket, 4002, 'Invalid token');
         });
       } else {
         this._handleConnection(socket, req, url, undefined);
@@ -54,6 +66,11 @@ export class CollaborationGateway {
   }
 
   private _handleConnection(socket: ws.WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
+      // Defensive: a socket that is already closing/closed must not create or join a
+      // room. Callers also check before invoking this, but keeping the guard here
+      // makes the join path safe for any future caller.
+      if (socket.readyState !== ws.WebSocket.OPEN) return;
+
       const rawRoom = url.searchParams.get('room') || 'default';
       const roomName = orgId ? `${orgId}:${rawRoom}` : rawRoom;
 
@@ -124,6 +141,17 @@ export class CollaborationGateway {
     return Array.from(room.clients).filter(
       (c) => c.readyState === ws.WebSocket.OPEN
     ).length;
+  }
+
+  private _closeSocket(socket: ws.WebSocket, code: number, reason: string) {
+    // `ws#close` on an already-closed socket is a no-op, but skipping it keeps the
+    // server from attempting another close handshake on a dead connection.
+    if (
+      socket.readyState === ws.WebSocket.OPEN ||
+      socket.readyState === ws.WebSocket.CONNECTING
+    ) {
+      socket.close(code, reason);
+    }
   }
 
   private _extractTokenFromCookie(req: http.IncomingMessage): string | null {
