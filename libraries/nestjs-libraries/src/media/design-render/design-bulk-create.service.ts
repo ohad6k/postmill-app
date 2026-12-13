@@ -892,17 +892,22 @@ export class DesignBulkCreateService extends DesignBulkService {
   ): Promise<void> {
     const userId = payload.userId ?? job.userId ?? undefined;
     if (!userId) return;
-    const link = payload.folderId
-      ? `/files?folderId=${encodeURIComponent(payload.folderId)}`
-      : payload.batchId
-        ? `/media/designer?batchId=${encodeURIComponent(payload.batchId)}`
-        : '/files';
-    const destination = payload.folderId
-      ? 'the batch folder in Files'
-      : payload.batchId
-        ? 'the Designer batch'
-        : 'Files';
     try {
+      // Files addresses a folder by its name path; the view does not consume a
+      // `?folderId=` query. Resolve the canonical link here so the notice opens
+      // the finished batch instead of the All Files root.
+      const folderLink = payload.folderId
+        ? await this._filesFolderLink(job.organizationId, payload.folderId)
+        : null;
+      const link = folderLink
+        ?? (payload.batchId
+          ? `/media/designer?batchId=${encodeURIComponent(payload.batchId)}`
+          : '/files');
+      const destination = folderLink
+        ? 'the batch folder in Files'
+        : payload.batchId
+          ? 'the Designer batch'
+          : 'Files';
       await this._notificationService.notify({
         orgId: job.organizationId,
         category: 'media',
@@ -924,6 +929,32 @@ export class DesignBulkCreateService extends DesignBulkService {
       this._logger.warn(
         `Bulk Create ${job.id}: completion notification failed: ${(err as Error)?.message}`
       );
+    }
+  }
+
+  /**
+   * Canonical `/files/<folder>/<subfolder>` link for a folder id. The Files view
+   * resolves a folder only from the name path in the URL, so a `?folderId=`
+   * query would silently open the root. Returns null (caller falls back) when
+   * the folder is gone, unreadable or part of an implausibly deep chain, so a
+   * stale deep link can never make notification delivery fail.
+   */
+  private async _filesFolderLink(orgId: string, folderId: string): Promise<string | null> {
+    try {
+      const segments: string[] = [];
+      let current: string | null = folderId;
+      for (let depth = 0; current; depth++) {
+        if (depth >= 32) return null;
+        const folder = await this._fileService.getFolder(orgId, current);
+        if (!folder?.name) return null;
+        segments.unshift(folder.name);
+        current = folder.parentId ?? null;
+      }
+      return segments.length
+        ? `/files/${segments.map((segment) => encodeURIComponent(segment)).join('/')}`
+        : null;
+    } catch {
+      return null;
     }
   }
 }

@@ -111,8 +111,14 @@ const makeService = () => {
     id: 'existing-file', folderId: null, path: '/uploads/org/existing.png',
     name: 'existing.png', originalName: 'existing.png', fileSize: PNG_BYTES.length,
   };
+  const folderNames: Record<string, string> = {
+    'folder-1': 'Campaigns',
+    'batch-folder': 'Campaign (job-1)',
+  };
   const fileService = {
-    getFolder: vi.fn(async () => ({ id: 'folder-1' })),
+    getFolder: vi.fn(async (_org: string, id: string) => ({
+      id, name: folderNames[id] ?? id, parentId: null,
+    })),
     createFolder: vi.fn(async () => ({ id: 'batch-folder' })),
     deleteFolder: vi.fn(async () => undefined),
     deleteFile: vi.fn(async () => undefined),
@@ -627,7 +633,7 @@ describe('DesignBulkCreateService processing', () => {
       category: 'media',
       title: 'Bulk Create finished',
       message: 'Bulk Create "Campaign" finished: 2 designs and the batch ZIP are ready in the batch folder in Files.',
-      link: '/files?folderId=batch-folder',
+      link: '/files/Campaign%20(job-1)',
       metadata: {
         mediaJobId: 'job-1',
         exportOutcome: 'completed',
@@ -638,6 +644,35 @@ describe('DesignBulkCreateService processing', () => {
       targetUserIds: ['user-1'],
       channels: { email: false, push: false, inApp: true },
     });
+  });
+
+  it('builds the canonical name path for a nested batch folder', async () => {
+    const { service, notificationService, fileService } = makeService();
+    fileService.getFolder.mockImplementation(async (_org: string, id: string) =>
+      id === 'batch-folder'
+        ? { id, name: 'Logos', parentId: 'brand' }
+        : { id: 'brand', name: 'Brand assets', parentId: null }
+    );
+    seedPayload();
+
+    await service.processBulkCreate('job-1');
+
+    expect(notificationService.notify).toHaveBeenCalledWith(expect.objectContaining({
+      link: '/files/Brand%20assets/Logos',
+    }));
+  });
+
+  it('falls back to the Designer batch when the batch folder can no longer be resolved', async () => {
+    const { service, notificationService, fileService } = makeService();
+    fileService.getFolder.mockRejectedValue(new Error('folder gone'));
+    seedPayload();
+
+    await service.processBulkCreate('job-1');
+
+    expect(notificationService.notify).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Bulk Create "Campaign" finished: 2 designs and the batch ZIP are ready in the Designer batch.',
+      link: '/media/designer?batchId=batch-1',
+    }));
   });
 
   it('falls back to the Designer batch when the finished batch has no folder', async () => {
