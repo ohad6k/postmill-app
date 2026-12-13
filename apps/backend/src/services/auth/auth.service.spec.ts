@@ -193,7 +193,7 @@ describe('AuthService (backend)', () => {
 
     it('rotates the token: new hash stored, new jwt + raw token returned', async () => {
       usersService.findSessionByTokenHash.mockResolvedValue({ ...baseSession });
-      usersService.getUserById.mockResolvedValue({ id: 'user-1' });
+      usersService.getUserById.mockResolvedValue({ id: 'user-1', activated: true });
 
       const oldToken = 'a'.repeat(128);
       const result = await service.refreshAccessToken(oldToken, '5.6.7.8', 'UA2');
@@ -213,6 +213,18 @@ describe('AuthService (backend)', () => {
       expect(prevHash).toBe('current-hash');
       expect(ip).toBe('5.6.7.8');
       expect(ua).toBe('UA2');
+    });
+
+    it('rejects a deactivated account without rotating or signing a jwt', async () => {
+      usersService.findSessionByTokenHash.mockResolvedValue({ ...baseSession });
+      usersService.getUserById.mockResolvedValue({ id: 'user-1', activated: false });
+
+      await expect(
+        service.refreshAccessToken('deactivated-token', 'ip', 'ua')
+      ).rejects.toThrow('User is not activated');
+
+      expect(usersService.rotateSessionToken).not.toHaveBeenCalled();
+      expect(authCheckerMock.signJWT).not.toHaveBeenCalled();
     });
 
     it('rejects an unknown hash that matches no live or rotated session', async () => {
@@ -293,6 +305,7 @@ describe('AuthService (backend)', () => {
       await expect(
         service.refreshAccessToken('orphan-token', 'ip', 'ua')
       ).rejects.toThrow('User not found');
+      expect(usersService.rotateSessionToken).not.toHaveBeenCalled();
     });
   });
 
