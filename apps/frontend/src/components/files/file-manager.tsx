@@ -11,14 +11,14 @@ import { FileDetailsPanel } from '@postmill-ai/frontend/components/files/file-de
 import { FilePreviewModal } from '@postmill-ai/frontend/components/files/file-preview-modal';
 import { BulkToolbar } from '@postmill-ai/frontend/components/files/bulk-toolbar';
 import { useModals } from '@postmill-ai/frontend/components/layout/new-modal';
-import { FileUploader } from '@postmill-ai/frontend/components/files/file-uploader';
+import { FileUploader, type UploadedFile } from '@postmill-ai/frontend/components/files/file-uploader';
 import Spinner, { LoadingComponent } from '@postmill-ai/frontend/components/layout/loading';
 import { TrashComponent } from '@postmill-ai/frontend/components/files/trash.component';
 import clsx from 'clsx';
 import { PageHeader } from '@postmill-ai/frontend/components/ui/page-header';
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
-import { ancestorsOf, childrenOf, resolveFolderPath, useFolderDelete, useFolderDropTarget, type FolderItem } from '@postmill-ai/frontend/components/files/folder.utils';
+import { ancestorsOf, childrenOf, findFolder, resolveFolderPath, useFolderDelete, useFolderDropTarget, type FolderItem } from '@postmill-ai/frontend/components/files/folder.utils';
 import { FolderBreadcrumb } from '@postmill-ai/frontend/components/files/folder-breadcrumb';
 import { ContextMenu, type ContextMenuItem } from '@postmill-ai/frontend/components/ui/context-menu';
 import { useContextMenu } from '@postmill-ai/frontend/components/ui/use-context-menu';
@@ -377,6 +377,66 @@ export const FileManager: FC<{
     mutateFolders();
   }, [mutate, mutateFolders]);
 
+  /**
+   * Uploads are filed into the folder that was open when each file was added.
+   * The batch can finish after the user has navigated elsewhere, so revalidating
+   * the new folder alone would leave the destination invisible. Name it in the
+   * completion notice and, when it differs from the open folder, link there.
+   */
+  const handleUploadComplete = useCallback(
+    (files: UploadedFile[]) => {
+      refresh();
+      if (!files?.length) return;
+
+      const folderIds = new Set(files.map((file) => file.folderId ?? null));
+      if (folderIds.size > 1) {
+        toaster.show(
+          t('files_uploaded_to_multiple_folders', 'Files uploaded to multiple folders'),
+          'success'
+        );
+        return;
+      }
+
+      const [folderId] = [...folderIds];
+      const folder = folderId
+        ? findFolder(foldersData || [], folderId)
+        : null;
+      const folderName = folder?.name ?? (folderId ? null : t('all_files', 'All Files'));
+
+      if (!folderName) {
+        toaster.show(
+          t('files_uploaded_to_library', 'Files uploaded to the File Library'),
+          'success'
+        );
+        return;
+      }
+
+      const movedAway = folderId !== selectedFolderId;
+      const path = folderId
+        ? ancestorsOf(foldersData || [], folderId).map((f) => encodeURIComponent(f.name))
+        : [];
+      const href = folderId
+        ? path.length
+          ? `${FILES_ROUTE}/${path.join('/')}`
+          : undefined
+        : FILES_ROUTE;
+
+      toaster.show(
+        t('files_uploaded_to_folder', 'Files uploaded to "{{folder}}"', {
+          folder: folderName,
+          // The folder name is user content rendered as toast text, not markup.
+          // i18next's default escaping would show apostrophes / ampersands as
+          // HTML entities ("John&#39;s &amp; Co").
+          interpolation: { escapeValue: false },
+        }),
+        'success',
+        movedAway ? href : undefined,
+        movedAway ? t('open_folder', 'Open folder') : undefined
+      );
+    },
+    [foldersData, refresh, selectedFolderId, t, toaster]
+  );
+
   const moveFileToFolder = useCallback(
     async (fileId: string, folderId: string | null) => {
       const res = await fetch(`/files/${fileId}/move`, {
@@ -666,7 +726,7 @@ export const FileManager: FC<{
               canCreateMedia ? (
                 <FileUploader
                   folderId={selectedFolderId}
-                  onUploadComplete={refresh}
+                  onUploadComplete={handleUploadComplete}
                   variant="header"
                 />
               ) : undefined
@@ -832,7 +892,7 @@ export const FileManager: FC<{
               ) : standalone && canCreateMedia ? (
                 <FileUploader
                   folderId={selectedFolderId}
-                  onUploadComplete={refresh}
+                  onUploadComplete={handleUploadComplete}
                   variant="header"
                   label={t('upload_your_first_file', 'Upload your first file')}
                 />
