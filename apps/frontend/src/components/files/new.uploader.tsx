@@ -423,24 +423,28 @@ export function useUppyUploader(props: {
         return orderA - orderB;
       });
 
-      if (transloaditRef.current.length > 0) {
-        // @ts-ignore
-        const allRes = result.transloadit[0].results;
-        const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+      try {
+        if (transloaditRef.current.length > 0) {
           // @ts-ignore
-          Object.values(allRes).flatMap((p: any[]) => {
-            return p.flatMap((item) => ({
-              name: item.url.split('/').pop(),
-              originalName: item.name || '',
-              path: item.url,
-              order: +item.user_meta.addedOrder,
-            }));
-          }),
-          (item) => item.name
-        );
+          const allRes = result.transloadit[0].results;
+          const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+            // @ts-ignore
+            Object.values(allRes).flatMap((p: any[]) => {
+              return p.flatMap((item) => ({
+                name: item.url.split('/').pop(),
+                originalName: item.name || '',
+                path: item.url,
+                order: +item.user_meta.addedOrder,
+              }));
+            }),
+            (item) => item.name
+          );
 
-        const loadAllMedia = (
-          await Promise.all(
+          // Each save-media call persists its own File row, so settle the
+          // whole batch: one rejected call (a dropped connection or an
+          // unreadable response body) must not discard the rows that did
+          // save, and the user must still be told which files failed.
+          const settled = await Promise.allSettled(
             toSave.map(async ({ name, path, originalName, order }) => ({
               file: await (
                 await fetchRef.current('/files/save-media', {
@@ -454,25 +458,68 @@ export function useUppyUploader(props: {
               ).json(),
               order,
             }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
-          })
-          .map((p) => p.file);
+          );
 
+          const loadAllMedia = settled
+            .flatMap((outcome) =>
+              outcome.status === 'fulfilled' ? [outcome.value] : []
+            )
+            .sort((a, b) => {
+              return a.order - b.order;
+            })
+            .map((p) => p.file);
+
+          const failedNames = settled.flatMap((outcome, index) =>
+            outcome.status === 'rejected' ? [toSave[index].name] : []
+          );
+
+          if (failedNames.length > 0) {
+            const warning =
+              toSave.length > 1
+                ? tRef.current(
+                    'upload_save_partial',
+                    'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                    {
+                      saved: loadAllMedia.length,
+                      total: toSave.length,
+                      files: failedNames.join(', '),
+                      // File names are user text; show them verbatim.
+                      interpolation: { escapeValue: false },
+                    }
+                  )
+                : tRef.current(
+                    'upload_save_failed',
+                    'Could not save the uploaded media.'
+                  );
+            uppy.info(warning, 'warning', 8000);
+            toastRef.current.show(warning, 'warning');
+          }
+
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          // Never confirm an empty batch: the host treats the callback as
+          // proof that media is ready.
+          if (loadAllMedia.length > 0) {
+            callbacksRef.current.onUploadSuccess(loadAllMedia);
+          }
+          return;
+        }
+
+        callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
+      } catch {
+        // An unexpected payload or callback failure must still leave the
+        // composer usable instead of leaving the upload lock raised.
+        const message = tRef.current(
+          'upload_complete_failed',
+          'The upload finished, but the files could not be added. Check the Files page before trying again.'
+        );
+        uppy.info(message, 'warning', 8000);
+        toastRef.current.show(message, 'warning');
+      } finally {
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
-        }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
-        return;
       }
-
-      setLockedRef.current(false);
-      fileOrderIndex = 0;
-      callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
     });
     uppy.on('upload-success', (file, response) => {
       // @ts-ignore
