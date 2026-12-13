@@ -20,6 +20,10 @@ import {
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
 import { useUppyDashboardA11y } from '@postmill-ai/frontend/components/files/uppy.a11y';
 import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
+import {
+  reportSaveMediaFailures,
+  saveMediaBatch,
+} from '@postmill-ai/frontend/components/files/save-media-batch';
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
@@ -439,34 +443,43 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
-          })
-          .map((p) => p.file);
+        const { saved, failed } = await saveMediaBatch(
+          toSave,
+          fetchRef.current
+        );
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
+
+        if (failed.length > 0) {
+          // Immediate feedback; the durable record is the notification below,
+          // so a reload or another toast cannot erase the fact that these
+          // uploads are missing from the library.
+          void reportSaveMediaFailures(fetchRef.current, failed);
+          const visibleNames = failed
+            .slice(0, 3)
+            .map((failure) => failure.name)
+            .join(', ');
+          const files =
+            failed.length > 3
+              ? `${visibleNames} +${failed.length - 3}`
+              : visibleNames;
+          toastRef.current.show(
+            tRef.current(
+              'upload_save_failed',
+              'These files were uploaded but could not be added to your media library: {{files}}',
+              { files }
+            ),
+            'warning'
+          );
+        }
+
+        for (const savedFile of saved) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+        if (saved.length > 0 || failed.length === 0) {
+          callbacksRef.current.onUploadSuccess(saved);
+        }
         return;
       }
 

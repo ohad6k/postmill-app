@@ -58,7 +58,7 @@ Fan-out mechanics (`notify`, :105-194):
 Convenience senders already on the service — use them when they fit instead of raw
 `notify`: `notifyPostPublishFailure`, `notifyPostPublished` (digest),
 `notifyChannelError`, `notifyFirstCommentUnsupported/Failed`,
-`notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyAnalyticsAnomaly` (digest),
+`notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyMediaSaveFailed`, `notifyAnalyticsAnomaly` (digest),
 `notifyWeeklyAnalyticsSummary`, `notifyCommentDigest` (digest, escapes user content via
 `_escapeHtml`, NOTIF-01), `notifyStreakReminder` (:293-566), `notifySubscriptionCancellation`. Also `broadcast(orgId,
 BroadcastNotificationDto)` (:201-240): `announcements` category, `override: true`,
@@ -70,6 +70,13 @@ optional `targetUserIds`/`targetRoles` filters.
 24 hours before calling it, including when the ordinary failure notification is suppressed with
 `notify: false`. Redis and notification errors are best-effort and must not change job completion
 or failure behavior.
+
+`notifyMediaSaveFailed(orgId, userId, files, total?, status?)` records the uploader's
+client-observed `/files/save-media` refusals as one durable in-app `media` notification
+for that user (link `/files`; email/push/comms off). The uploader calls it after a
+non-2xx, a body without a persisted File row, or a dropped connection — failures the
+server never sees, such as the billing guard's 402. The short toast is immediate
+feedback only; this row is what survives a reload or a later toast.
 
 ## The 10 categories — three lockstep places
 
