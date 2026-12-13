@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 // @ts-ignore
 import Uppy, { BasePlugin, UploadResult, UppyFile } from '@uppy/core';
 // @ts-ignore
@@ -210,7 +210,12 @@ export function useUppyUploader(props: {
     validateBeforeAdd = false,
   } = props;
   useUppyDashboardA11y();
-  const setLocked = useLaunchStore((state) => state.setLocked);
+  const acquireLock = useLaunchStore((state) => state.acquireLock);
+  const releaseLock = useLaunchStore((state) => state.releaseLock);
+  // Every uploader instance owns its slice of the composer lock. A stale
+  // unmounted uploader can therefore only release its own slice, never the
+  // lock held by a newer composer.
+  const lockOwner = `uploader:${useId()}`;
   const toast = useToaster();
   const t = useT();
   const { backendUrl, disableImageCompression, transloadit } =
@@ -237,7 +242,8 @@ export function useUppyUploader(props: {
   const transloaditRef = useRef(transloadit);
   const fetchRef = useRef(fetch);
   const toastRef = useRef(toast);
-  const setLockedRef = useRef(setLocked);
+  const acquireLockRef = useRef(acquireLock);
+  const releaseLockRef = useRef(releaseLock);
   const tRef = useRef(t);
 
   allowedFileTypesRef.current = allowedFileTypes;
@@ -256,8 +262,15 @@ export function useUppyUploader(props: {
   transloaditRef.current = transloadit;
   fetchRef.current = fetch;
   toastRef.current = toast;
-  setLockedRef.current = setLocked;
+  acquireLockRef.current = acquireLock;
+  releaseLockRef.current = releaseLock;
   tRef.current = t;
+
+  // Unmounting must release this uploader's own lock slice even if its queued
+  // batches are still in flight; otherwise a closed composer would pin the
+  // shared lock forever. Settling later is harmless: releaseLock ignores an
+  // owner that no longer holds the lock.
+  useEffect(() => () => releaseLockRef.current(lockOwner), [lockOwner]);
 
   const uppyRef = useRef<Uppy | null>(null);
 
@@ -369,7 +382,7 @@ export function useUppyUploader(props: {
     }
     // Set additional metadata when a file is added
     uppy.on('file-added', (file) => {
-      setLockedRef.current(true);
+      acquireLockRef.current(lockOwner);
       uppy.setFileMeta(file.id, {
         addedOrder: fileOrderIndex++, // Track original order for sorting after upload
         // Uppy appends allowed meta fields to the FormData verbatim, so
@@ -380,7 +393,7 @@ export function useUppyUploader(props: {
     uppy.on('error', () => {
       if (!preserveFilesOnErrorRef.current) {
         setTimeout(() => uppy.clear(), 0);
-        setLockedRef.current(false);
+        releaseLockRef.current(lockOwner);
         fileOrderIndex = 0;
       }
       callbacksRef.current.onEnd();
@@ -461,7 +474,7 @@ export function useUppyUploader(props: {
           })
           .map((p) => p.file);
 
-        setLockedRef.current(false);
+        releaseLockRef.current(lockOwner);
         fileOrderIndex = 0;
         for (const savedFile of loadAllMedia) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
@@ -470,7 +483,7 @@ export function useUppyUploader(props: {
         return;
       }
 
-      setLockedRef.current(false);
+      releaseLockRef.current(lockOwner);
       fileOrderIndex = 0;
       callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
     });
