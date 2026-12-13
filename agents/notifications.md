@@ -35,6 +35,7 @@ LLM-facing ruleset for user-facing notifications in the Postmill monorepo. Cross
 | `digest` | `boolean` | no | `true` ⇒ email obeys per-user `digestFrequency` (see Digest). Default `false`. |
 | `override` | `boolean` | no | `true` ⇒ skip all preference gates (used by `broadcast`). Default `false`. |
 | `targetUserIds` | `string[]` | no | Restrict fan-out to these members. |
+| `perUser` | `boolean` | no | Create one in-app row per recipient (scoped by `Notifications.targetUserId`) instead of one org-wide row. Use with `targetUserIds` for personal activity such as an upload finishing; the rest of the team never sees it. Default `false`. |
 | `html` | `string` | no | HTML body for digest-queue items. |
 
 Fan-out mechanics (`notify`, :105-194):
@@ -46,7 +47,12 @@ Fan-out mechanics (`notify`, :105-194):
    categories[category][ch]` (`_channelEnabled`, :92-103); `override: true` short-
    circuits to enabled; an unknown/legacy category gates on the master only.
 4. In-app: ONE shared `Notification` row created only if ≥1 in-app recipient
-   (:160-171). Email: immediate or digest-routed. Push: per-user FCM send.
+   (:160-171) — unless `perUser` is set, in which case one row per in-app recipient is
+   created with `targetUserId` set. Email: immediate or digest-routed. Push: per-user FCM
+   send. `NotificationsRepository` filters reads/counts/feeds to
+   `targetUserId IS NULL OR targetUserId = caller`; the org-wide feed
+   (`getNotificationsPaginatedForOrg`) and public API only see untargeted rows, and
+   mark-read/delete apply the same visibility clause.
 5. **Comms (4th bucket)**: when `channels.comms`, the active-member ids are handed to
    `CommsDeliveryService.sendToUsers` (`libraries/nestjs-libraries/src/comms/`), which DMs
    linked chat apps (Slack/Telegram/Discord/Matrix/LINE). Gating is **only** each
@@ -60,7 +66,9 @@ Convenience senders already on the service — use them when they fit instead of
 `notifyChannelError`, `notifyFirstCommentUnsupported/Failed`,
 `notifyBudgetThreshold`, `notifyMediaProviderQuota`, `notifyAnalyticsAnomaly` (digest),
 `notifyWeeklyAnalyticsSummary`, `notifyCommentDigest` (digest, escapes user content via
-`_escapeHtml`, NOTIF-01), `notifyStreakReminder` (:293-566), `notifySubscriptionCancellation`. Also `broadcast(orgId,
+`_escapeHtml`, NOTIF-01), `notifyStreakReminder` (:293-566), `notifySubscriptionCancellation`,
+`notifyUploadComplete` (personal, `perUser` + `media` category, in-app only, links to the
+destination folder). Also `broadcast(orgId,
 BroadcastNotificationDto)` (:201-240): `announcements` category, `override: true`,
 optional `targetUserIds`/`targetRoles` filters.
 

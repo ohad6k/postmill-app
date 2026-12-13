@@ -35,6 +35,12 @@ export interface NotifyOptions {
   digest?: boolean;
   override?: boolean;
   targetUserIds?: string[];
+  /**
+   * Create one in-app row per recipient instead of a single organization-wide
+   * row. Use with `targetUserIds` for personal activity notices that the rest
+   * of the team must not see.
+   */
+  perUser?: boolean;
   html?: string;
 }
 
@@ -85,9 +91,11 @@ export class NotificationService {
   }
 
   getNotificationsPaginatedForOrg(organizationId: string, page: number) {
+    // `null` = the organization-wide view: targeted personal notices are not
+    // part of the org feed.
     return this._notificationRepository.getNotificationsPaginated(
       organizationId,
-      '',
+      null,
       page
     );
   }
@@ -112,8 +120,12 @@ export class NotificationService {
     return this._notificationRepository.markAllAsRead(organizationId, userId);
   }
 
-  async deleteNotification(id: string, organizationId: string) {
-    return this._notificationRepository.deleteNotification(id, organizationId);
+  async deleteNotification(id: string, organizationId: string, userId: string) {
+    return this._notificationRepository.deleteNotification(
+      id,
+      organizationId,
+      userId
+    );
   }
 
   private _defaultChannels(): ChannelToggles {
@@ -145,6 +157,7 @@ export class NotificationService {
       digest = false,
       override = false,
       targetUserIds,
+      perUser = false,
       html,
     } = options;
 
@@ -188,17 +201,32 @@ export class NotificationService {
       }
     }
 
-    // NOTIF-12: only create the shared in-app notification row if recipients exist.
-    let notification: { id: string } | undefined;
+    // NOTIF-12: only create the in-app notification row if recipients exist.
+    // `perUser` scopes each row to one member instead of exposing a personal
+    // activity notice (e.g. "your upload finished") to the whole organization.
     if (inAppUserIds.length > 0) {
-      notification = await this._notificationRepository.createNotification({
-        organizationId: orgId,
-        type: category,
-        title,
-        content: message,
-        link,
-        metadata,
-      });
+      if (perUser) {
+        for (const userId of inAppUserIds) {
+          await this._notificationRepository.createNotification({
+            organizationId: orgId,
+            type: category,
+            title,
+            content: message,
+            link,
+            metadata,
+            targetUserId: userId,
+          });
+        }
+      } else {
+        await this._notificationRepository.createNotification({
+          organizationId: orgId,
+          type: category,
+          title,
+          content: message,
+          link,
+          metadata,
+        });
+      }
     }
 
     // Email channel: respect per-user digest frequency for digest-eligible items.
@@ -362,6 +390,40 @@ export class NotificationService {
   }
 
   // Convenience senders.
+  /**
+   * A finished Files/media upload is personal activity, not an organization
+   * event: the row is scoped to the uploader and points at the destination
+   * folder. In-app only — an upload must not email or push the team.
+   */
+  async notifyUploadComplete(params: {
+    orgId: string;
+    userId: string;
+    folderName: string | null;
+    link: string;
+    fileCount: number;
+  }) {
+    const { orgId, userId, folderName, link, fileCount } = params;
+    // Folder names are user content rendered through SafeContent; escape them
+    // before they become notification markup (NOTIF-01).
+    const destination = this._escapeHtml(folderName ?? 'All Files');
+    const message =
+      fileCount === 1
+        ? `1 file uploaded to "${destination}"`
+        : `${fileCount} files uploaded to "${destination}"`;
+
+    await this.notify({
+      orgId,
+      category: 'media',
+      title: 'Upload complete',
+      message,
+      link,
+      metadata: { folderName, fileCount },
+      targetUserIds: [userId],
+      perUser: true,
+      channels: { email: false, push: false, inApp: true, comms: false },
+    });
+  }
+
   async notifyPostPublishFailure(
     orgId: string,
     integrationName: string,

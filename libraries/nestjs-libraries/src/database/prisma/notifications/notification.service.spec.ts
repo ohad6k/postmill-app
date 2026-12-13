@@ -135,6 +135,101 @@ describe('NotificationService', () => {
     );
   });
 
+  it('scopes a per-user notice to each recipient instead of one shared row', async () => {
+    mockGetTeam.mockResolvedValue({
+      users: [
+        { user: { id: 'user-1', email: 'a@b.com' } },
+        { user: { id: 'user-2', email: 'b@b.com' } },
+      ],
+    });
+
+    await service.notify({
+      orgId: 'org-1',
+      category: 'media',
+      title: 'Upload complete',
+      message: '3 files uploaded to "Brand assets"',
+      link: '/files/Brand%20assets',
+      targetUserIds: ['user-1', 'user-2'],
+      perUser: true,
+      channels: { email: false, push: false, inApp: true, comms: false },
+    });
+
+    expect(mockCreateNotification).toHaveBeenCalledTimes(2);
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ targetUserId: 'user-1' })
+    );
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ targetUserId: 'user-2' })
+    );
+  });
+
+  it('records an upload completion as a targeted in-app-only notice naming the folder', async () => {
+    mockGetTeam.mockResolvedValue({
+      users: [{ user: { id: 'user-1', email: 'a@b.com' } }],
+    });
+
+    await service.notifyUploadComplete({
+      orgId: 'org-1',
+      userId: 'user-1',
+      folderName: 'Brand assets',
+      link: '/files/Brand%20assets',
+      fileCount: 3,
+    });
+
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        type: 'media',
+        title: 'Upload complete',
+        content: '3 files uploaded to "Brand assets"',
+        link: '/files/Brand%20assets',
+        targetUserId: 'user-1',
+      })
+    );
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('escapes a folder name before it becomes notification markup', async () => {
+    mockGetTeam.mockResolvedValue({
+      users: [{ user: { id: 'user-1', email: 'a@b.com' } }],
+    });
+
+    await service.notifyUploadComplete({
+      orgId: 'org-1',
+      userId: 'user-1',
+      folderName: '<b>Brand</b> & Co',
+      link: '/files/%3Cb%3EBrand%3C%2Fb%3E%20%26%20Co',
+      fileCount: 2,
+    });
+
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: '2 files uploaded to "&lt;b&gt;Brand&lt;/b&gt; &amp; Co"',
+      })
+    );
+  });
+
+  it('uses singular copy for a one-file upload at the library root', async () => {
+    mockGetTeam.mockResolvedValue({
+      users: [{ user: { id: 'user-1', email: 'a@b.com' } }],
+    });
+
+    await service.notifyUploadComplete({
+      orgId: 'org-1',
+      userId: 'user-1',
+      folderName: null,
+      link: '/files',
+      fileCount: 1,
+    });
+
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: '1 file uploaded to "All Files"',
+        link: '/files',
+      })
+    );
+  });
+
   it('sends digest emails immediately when frequency is instant', async () => {
     mockGetTeam.mockResolvedValue({
       users: [{ user: { id: 'user-1', email: 'a@b.com' } }],

@@ -166,6 +166,7 @@ model User {
   designVersions        DesignVersion[]
   designerRecentOpens   DesignerRecentOpen[]
   notificationReads     NotificationRead[]
+  targetedNotifications Notifications[]    @relation("NotificationTarget")
   notificationPreference NotificationPreference?
   notificationDigestQueues NotificationDigestQueue[]
   pushTokens            PushToken[]
@@ -721,13 +722,19 @@ model Notifications {
   content        String
   link           String?
   metadata       Json?
+  // Null = an organization-wide row every member sees. A user id scopes the
+  // row to one member (e.g. a personal "upload complete" notice) without
+  // exposing it to the rest of the team.
+  targetUserId   String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   deletedAt      DateTime?
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  targetUser     User?        @relation("NotificationTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
   reads          NotificationRead[]
 
   @@index([organizationId, createdAt])
+  @@index([organizationId, targetUserId, createdAt])
   @@index([organizationId, type])
   @@index([deletedAt])
 }

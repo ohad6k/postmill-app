@@ -9,6 +9,8 @@ export interface CreateNotificationInput {
   content: string;
   link?: string;
   metadata?: Record<string, any>;
+  /** Null/absent = organization-wide; set to scope the row to one member. */
+  targetUserId?: string | null;
 }
 
 @Injectable()
@@ -28,8 +30,20 @@ export class NotificationsRepository {
         content: input.content,
         link: input.link ?? null,
         metadata: input.metadata ?? null,
+        targetUserId: input.targetUserId ?? null,
       },
     });
+  }
+
+  /**
+   * Rows without a target are organization-wide. A target row is only visible
+   * to that member; the org-wide notifications API must not leak another
+   * member's personal notice (e.g. their upload activity).
+   */
+  private _visibleTo(userId: string | null) {
+    return userId
+      ? { OR: [{ targetUserId: null }, { targetUserId: userId }] }
+      : { targetUserId: null };
   }
 
   /**
@@ -85,6 +99,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._visibleTo(userId),
         reads: {
           none: {
             userId,
@@ -96,7 +111,7 @@ export class NotificationsRepository {
 
   async getNotificationsPaginated(
     organizationId: string,
-    userId: string,
+    userId: string | null,
     page: number
   ) {
     const limit = 100;
@@ -105,6 +120,7 @@ export class NotificationsRepository {
     const where = {
       organizationId,
       deletedAt: null as Date | null,
+      ...this._visibleTo(userId),
     };
 
     const [notifications, total] = await Promise.all([
@@ -121,8 +137,9 @@ export class NotificationsRepository {
           link: true,
           metadata: true,
           createdAt: true,
+          // The org-wide view has no reader; `''` never matches a user id.
           reads: {
-            where: { userId },
+            where: { userId: userId ?? '' },
             select: { readAt: true },
             take: 1,
           },
@@ -149,6 +166,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._visibleTo(userId),
       },
       orderBy: { createdAt: 'desc' },
       take: 10,
@@ -182,9 +200,15 @@ export class NotificationsRepository {
     userId: string,
     organizationId: string
   ) {
-    // Only mark read a notification that belongs to the caller's org.
+    // Only mark read a notification that belongs to the caller's org and is
+    // visible to them (org-wide, or targeted at this member).
     const owned = await this._notifications.model.notifications.findFirst({
-      where: { id: notificationId, organizationId, deletedAt: null },
+      where: {
+        id: notificationId,
+        organizationId,
+        deletedAt: null,
+        ...this._visibleTo(userId),
+      },
       select: { id: true },
     });
     if (!owned) return;
@@ -212,6 +236,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._visibleTo(userId),
         reads: {
           none: {
             userId,
@@ -233,10 +258,12 @@ export class NotificationsRepository {
     });
   }
 
-  async deleteNotification(id: string, organizationId: string) {
+  async deleteNotification(id: string, organizationId: string, userId: string) {
     // Org-scoped soft delete — updateMany so a cross-org id is a no-op, not an IDOR.
+    // The visibility clause also stops a member deleting another member's
+    // targeted notification.
     await this._notifications.model.notifications.updateMany({
-      where: { id, organizationId },
+      where: { id, organizationId, ...this._visibleTo(userId) },
       data: { deletedAt: new Date() },
     });
   }
