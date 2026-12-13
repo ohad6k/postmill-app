@@ -1,0 +1,53 @@
+name: vr-pg-parity
+on:
+  push:
+    branches: [vr-pg-check]
+jobs:
+  docker-postgres-17-alpine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      pg:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postmill-local
+          POSTGRES_PASSWORD: postmill-local-pwd
+          POSTGRES_DB: postmill-db-local
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postmill-local" --health-interval 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: postmill-ai/postmill-app
+          ref: 21505377e1fdb4560b26856d86c9ab19465953c4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - run: sudo apt-get update -o Acquire::Retries=2 && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev build-essential g++ libpixman-1-dev
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run test:int
+        env:
+          TEST_DATABASE_ADMIN_URL: postgresql://postmill-local:postmill-local-pwd@localhost:5432/postgres
+          DATABASE_URL: postgresql://postmill-local:postmill-local-pwd@localhost:5432/postmill-db-local
+  viberaven-pg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: postmill-ai/postmill-app
+          ref: 21505377e1fdb4560b26856d86c9ab19465953c4
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - run: sudo apt-get update -o Acquire::Retries=2 && sudo apt-get install -y libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev build-essential g++ libpixman-1-dev
+      - run: pnpm install --frozen-lockfile
+      - run: npx -y @viberaven/pg@0.1.0 -- sh -c 'TEST_DATABASE_ADMIN_URL=$DATABASE_URL pnpm run test:int'
