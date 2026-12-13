@@ -24,7 +24,7 @@ type PaletteEntry = { hex: string; role?: BrandColorRole };
 
 const responseError = async (response: Response, fallback: string) => {
   const body = await response.json().catch(() => ({}));
-  return body.message || fallback;
+  return typeof body?.message === 'string' && body.message ? body.message : fallback;
 };
 
 export const StepBrand = forwardRef<SetupBrandHandle>(function StepBrand(_, ref) {
@@ -107,6 +107,9 @@ export const StepBrand = forwardRef<SetupBrandHandle>(function StepBrand(_, ref)
       return false;
     }
     setSaving(true);
+    const failureMessage = brandId
+      ? t('save_failed', 'Failed to save')
+      : t('create_failed', 'Failed to create brand');
     try {
       const body = {
         name: trimmedName,
@@ -125,16 +128,16 @@ export const StepBrand = forwardRef<SetupBrandHandle>(function StepBrand(_, ref)
               method: 'PUT',
               body: JSON.stringify(body),
             });
-            if (!response.ok) throw new Error(await responseError(response, t('create_failed', 'Failed to create brand')));
+            if (!response.ok) throw new Error(await responseError(response, failureMessage));
             return response.json();
           })()
-        : await createBrand(fetch, body, t('create_failed', 'Failed to create brand'));
+        : await createBrand(fetch, body, failureMessage);
       setBrandId(saved.id);
       setDirty(false);
       await mutate();
       return true;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : t('create_failed', 'Failed to create brand'), 'warning');
+      showToast(error instanceof Error ? error.message : failureMessage, 'warning');
       return false;
     } finally {
       setSaving(false);
