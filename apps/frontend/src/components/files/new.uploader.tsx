@@ -416,63 +416,119 @@ export function useUppyUploader(props: {
       removeSuccessfulFiles([...result.successful].map((file) => file.id));
 
       callbacksRef.current.onEnd();
-      // Sort results by original add order to maintain file sequence
-      const sortedSuccessful = [...result.successful].sort((a, b) => {
-        const orderA = +((a.meta as any)?.addedOrder ?? 0);
-        const orderB = +((b.meta as any)?.addedOrder ?? 0);
-        return orderA - orderB;
-      });
+      try {
+        // Sort results by original add order to maintain file sequence
+        const sortedSuccessful = [...result.successful].sort((a, b) => {
+          const orderA = +((a.meta as any)?.addedOrder ?? 0);
+          const orderB = +((b.meta as any)?.addedOrder ?? 0);
+          return orderA - orderB;
+        });
 
-      if (transloaditRef.current.length > 0) {
-        // @ts-ignore
-        const allRes = result.transloadit[0].results;
-        const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+        if (transloaditRef.current.length > 0) {
           // @ts-ignore
-          Object.values(allRes).flatMap((p: any[]) => {
-            return p.flatMap((item) => ({
-              name: item.url.split('/').pop(),
-              originalName: item.name || '',
-              path: item.url,
-              order: +item.user_meta.addedOrder,
-            }));
-          }),
-          (item) => item.name
-        );
+          const allRes = result.transloadit[0].results;
+          const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+            // @ts-ignore
+            Object.values(allRes).flatMap((p: any[]) => {
+              return p.flatMap((item) => ({
+                name: item.url.split('/').pop(),
+                originalName: item.name || '',
+                path: item.url,
+                order: +item.user_meta.addedOrder,
+              }));
+            }),
+            (item) => item.name
+          );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
+          // A handled refusal (402 billing, 406 trial, …) settles with the
+          // error response, and a dropped connection rejects. One failed save
+          // must not discard the siblings that persisted, leave the composer
+          // locked, or let the refusal envelope through as a saved file.
+          const saveResults = await Promise.all(
+            toSave.map(async ({ name, path, originalName, order }) => {
+              const fallback = tRef.current(
+                'upload_save_failed_single',
+                'Could not save {{fileName}}.',
+                { fileName: name, interpolation: { escapeValue: false } }
+              );
+              try {
+                const response = await fetchRef.current('/files/save-media', {
                   method: 'POST',
                   body: JSON.stringify({
                     name,
                     originalName,
                     path,
                   }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
-          })
-          .map((p) => p.file);
+                });
+                if (!response.ok) {
+                  return {
+                    name,
+                    order,
+                    file: null,
+                    message: await readErrorMessage(response, fallback),
+                  };
+                }
+                return {
+                  name,
+                  order,
+                  file: await response.json(),
+                  message: null,
+                };
+              } catch {
+                return { name, order, file: null, message: fallback };
+              }
+            })
+          );
+
+          const savedRows = saveResults
+            .flatMap((result) => (result.file ? [result] : []))
+            .sort((a, b) => a.order - b.order)
+            .map((row) => row.file);
+
+          const failedRows = saveResults.filter((result) => !result.file);
+
+          // Release the upload lock before any host callback can throw.
+          setLockedRef.current(false);
+          fileOrderIndex = 0;
+
+          if (failedRows.length > 0) {
+            const failedNames = failedRows.map((row) => row.name).join(', ');
+            toastRef.current.show(
+              toSave.length === 1
+                ? failedRows[0].message
+                : tRef.current(
+                    'upload_save_failed_batch',
+                    'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                    {
+                      saved: savedRows.length,
+                      total: toSave.length,
+                      files: failedNames,
+                      interpolation: { escapeValue: false },
+                    }
+                  ),
+              'warning'
+            );
+          }
+
+          // Never confirm an empty batch: the host treats the callback as
+          // proof that at least one result reached Files.
+          if (savedRows.length > 0) {
+            for (const savedFile of savedRows) {
+              callbacksRef.current.onFileUploadSuccess?.(savedFile);
+            }
+            callbacksRef.current.onUploadSuccess(savedRows);
+          }
+          return;
+        }
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
-        }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
-        return;
+        callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
+      } finally {
+        // No export/save path may strand the upload lock.
+        setLockedRef.current(false);
+        fileOrderIndex = 0;
       }
-
-      setLockedRef.current(false);
-      fileOrderIndex = 0;
-      callbacksRef.current.onUploadSuccess(sortedSuccessful.map((p) => p.response.body));
     });
     uppy.on('upload-success', (file, response) => {
       // @ts-ignore
