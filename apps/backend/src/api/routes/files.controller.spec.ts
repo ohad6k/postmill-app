@@ -2,9 +2,15 @@ import 'reflect-metadata';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { HttpException } from '@nestjs/common';
 import { REQUIRE_PERMISSION_KEY } from '@postmill-ai/backend/services/auth/rbac/require-permission.decorator';
+import { CHECK_POLICIES_KEY } from '@postmill-ai/backend/services/auth/permissions/permissions.ability';
+import {
+  AuthorizationActions,
+  Sections,
+} from '@postmill-ai/backend/services/auth/permissions/permission.exception.class';
 import { FilesController } from './files.controller';
 
 const mockImportFromPath = vi.fn();
+const mockDiscardUntrackedStorageObject = vi.fn();
 const mockSaveFile = vi.fn();
 const mockBulkSave = vi.fn();
 const mockGetByIds = vi.fn();
@@ -34,6 +40,7 @@ const mockImportFromUrl = vi.fn();
 vi.mock('@postmill-ai/nestjs-libraries/database/prisma/file/file.service', () => ({
   FileService: class {
     importFromPath = mockImportFromPath;
+    discardUntrackedStorageObject = mockDiscardUntrackedStorageObject;
     saveFile = mockSaveFile;
     bulkSave = mockBulkSave;
     getByIds = mockGetByIds;
@@ -198,6 +205,17 @@ describe('FilesController', () => {
       );
       // Most routes have RBAC; uploadServer/uploadSimple only use CheckPolicies.
       expect(rbacMetadata || true).toBeTruthy();
+    });
+
+    it('leaves save-media reachable at the hosted cap so it can discard the export', () => {
+      // A STORAGE policy would 402 in the guard, before the handler can clean
+      // up the paid Transloadit export. The service enforces the same cap.
+      expect(
+        Reflect.getMetadata(
+          CHECK_POLICIES_KEY,
+          FilesController.prototype.saveMedia
+        )
+      ).toEqual([[AuthorizationActions.Create, Sections.MEDIA]]);
     });
   });
 
@@ -367,6 +385,79 @@ describe('FilesController', () => {
       const result = await controller.saveMedia(org, { path: 'https://cdn.example.com/x.png' } as any);
       expect(result).toBe(false);
       expect(mockImportFromPath).not.toHaveBeenCalled();
+    });
+
+    describe('a refused save leaves no untracked export', () => {
+      beforeEach(() => {
+        mockDiscardUntrackedStorageObject.mockReset();
+        mockDiscardUntrackedStorageObject.mockResolvedValue(true);
+      });
+
+      it('discards the export when the File row save is refused', async () => {
+        const controller = makeController();
+        mockImportFromPath.mockResolvedValue({ buffer: Buffer.from('data'), fileSize: 4 });
+        mockSaveFile.mockRejectedValue(new HttpException('Hosted storage limit reached', 402));
+
+        await expect(
+          controller.saveMedia(org, {
+            name: 'asset.png',
+            path: 'https://cdn.example.com/uploads/asset.png',
+            folderId: 'folder-1',
+          } as any),
+        ).rejects.toMatchObject({ status: 402 });
+
+        expect(mockDiscardUntrackedStorageObject).toHaveBeenCalledWith(
+          'org-1',
+          'https://cdn.example.com/uploads/asset.png',
+          'folder-1',
+        );
+      });
+
+      it('discards the export when the path probe is refused', async () => {
+        const controller = makeController();
+        mockImportFromPath.mockRejectedValue(new HttpException('Hosted storage limit reached', 402));
+
+        await expect(
+          controller.saveMedia(org, {
+            name: 'asset.png',
+            path: 'https://cdn.example.com/uploads/asset.png',
+          } as any),
+        ).rejects.toMatchObject({ status: 402 });
+
+        expect(mockSaveFile).not.toHaveBeenCalled();
+        expect(mockDiscardUntrackedStorageObject).toHaveBeenCalledWith(
+          'org-1',
+          'https://cdn.example.com/uploads/asset.png',
+          undefined,
+        );
+      });
+
+      it('still surfaces the original refusal when cleanup fails', async () => {
+        const controller = makeController();
+        mockImportFromPath.mockResolvedValue({ buffer: Buffer.from('data'), fileSize: 4 });
+        mockSaveFile.mockRejectedValue(new HttpException('Insufficient storage', 402));
+        mockDiscardUntrackedStorageObject.mockRejectedValue(new Error('storage provider down'));
+
+        await expect(
+          controller.saveMedia(org, {
+            name: 'asset.png',
+            path: 'https://cdn.example.com/uploads/asset.png',
+          } as any),
+        ).rejects.toMatchObject({ status: 402 });
+      });
+
+      it('never touches storage when the save succeeds', async () => {
+        const controller = makeController();
+        mockImportFromPath.mockResolvedValue({ buffer: Buffer.from('data'), fileSize: 4 });
+        mockSaveFile.mockResolvedValue({ id: 'file-1' });
+
+        await controller.saveMedia(org, {
+          name: 'asset.png',
+          path: 'https://cdn.example.com/uploads/asset.png',
+        } as any);
+
+        expect(mockDiscardUntrackedStorageObject).not.toHaveBeenCalled();
+      });
     });
   });
 

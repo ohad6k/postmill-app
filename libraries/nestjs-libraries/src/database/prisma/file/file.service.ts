@@ -281,6 +281,44 @@ export class FileService {
     return this._fileRepository.saveFile(org, fileName, filePath, originalName, ownedFolderId, fileSize, options);
   }
 
+  /**
+   * Best-effort cleanup for a storage object left behind by a refused
+   * /files/save-media save. Transloadit has already written the export before
+   * the route runs, so a refusal (quota, ownership, DB) would otherwise leave
+   * paid bytes consuming quota with no File row and no way to remove them.
+   *
+   * Only org-owned public paths are considered, and nothing is removed when any
+   * File row — live or trashed — still references the path. Returns true when
+   * an object was removed. The caller keeps the original refusal authoritative;
+   * storage errors propagate so the caller can log them.
+   */
+  async discardUntrackedStorageObject(
+    org: string,
+    filePath: string,
+    folderId?: string | null,
+  ): Promise<boolean> {
+    if (!filePath) {
+      return false;
+    }
+
+    const prefixes = await this._storageService.getOrgStoragePublicPrefixes(org);
+    if (!prefixes.some((prefix) => filePath.startsWith(prefix))) {
+      return false;
+    }
+
+    const tracked = await this._fileRepository.findAnyByPath(org, filePath);
+    if (tracked) {
+      return false;
+    }
+
+    const adapter = await this._storageService.resolveAdapterForFolder(
+      folderId,
+      org,
+    );
+    await adapter.removeFile(filePath);
+    return true;
+  }
+
   getFiles(
     org: string,
     page: number,

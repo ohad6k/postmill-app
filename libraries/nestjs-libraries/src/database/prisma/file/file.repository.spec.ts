@@ -62,6 +62,22 @@ describe('FileRepository — getFileById', () => {
   });
 });
 
+describe('FileRepository — untracked export lookup', () => {
+  it('finds a row for a path even when it is trashed', async () => {
+    const { repo, model } = makeRepo();
+    model.file.findFirst.mockResolvedValue({ id: 'trashed-1' });
+
+    await expect(repo.findAnyByPath('org-1', '/uploads/clip.mp4')).resolves.toEqual({
+      id: 'trashed-1',
+    });
+    // No deletedAt filter: a trashed row still owns the bytes a restore needs.
+    expect(model.file.findFirst).toHaveBeenCalledWith({
+      where: { organizationId: 'org-1', path: '/uploads/clip.mp4' },
+      select: { id: true },
+    });
+  });
+});
+
 describe('FileRepository — metadata storage', () => {
   it('stores metadata as a JSON object, not a string', async () => {
     const { repo, model } = makeRepo();

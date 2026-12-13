@@ -251,10 +251,12 @@ export class FilesController {
   }
 
   @Post('/save-media')
-  @CheckPolicies(
-    [AuthorizationActions.Create, Sections.MEDIA],
-    [AuthorizationActions.Create, Sections.STORAGE]
-  )
+  // STORAGE intentionally stays out of the policy list: the guard refuses at
+  // the hosted cap before the handler runs, which would strand the paid
+  // Transloadit export with no chance to discard it. FileService's quota
+  // checks (importFromPath/saveFile) enforce the same cap inside the handler,
+  // so a refusal can still clean up the already-stored object.
+  @CheckPolicies([AuthorizationActions.Create, Sections.MEDIA])
   @RequirePermission('media', 'create')
   async saveMedia(
     @GetOrgFromRequest() org: Organization,
@@ -263,15 +265,34 @@ export class FilesController {
     if (!body.name) {
       return false;
     }
-    const { fileSize } = await this._fileService.importFromPath(org.id, body.path, body.folderId);
-    return this._fileService.saveFile(
-      org.id,
-      body.name,
-      body.path,
-      body.originalName || undefined,
-      body.folderId,
-      fileSize
-    );
+    try {
+      const { fileSize } = await this._fileService.importFromPath(org.id, body.path, body.folderId);
+      return await this._fileService.saveFile(
+        org.id,
+        body.name,
+        body.path,
+        body.originalName || undefined,
+        body.folderId,
+        fileSize
+      );
+    } catch (err) {
+      // The Transloadit export already exists in storage when this route runs.
+      // A refused save (quota, folder ownership, DB error) must not leave the
+      // paid object behind with no File row. Cleanup is best-effort and never
+      // masks the original refusal.
+      try {
+        await this._fileService.discardUntrackedStorageObject(
+          org.id,
+          body.path,
+          body.folderId
+        );
+      } catch (cleanupErr) {
+        this._logger.warn(
+          `Failed to discard stored object ${body.path} after save-media refusal: ${(cleanupErr as Error).message}`
+        );
+      }
+      throw err;
+    }
   }
 
   @Delete('/:id')

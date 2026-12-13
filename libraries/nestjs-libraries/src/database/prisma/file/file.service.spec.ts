@@ -729,3 +729,67 @@ describe('FileService — media reclassification', () => {
     });
   });
 });
+
+describe('FileService — discarding a refused save-media export', () => {
+  const filePath = 'https://app.example.com/uploads/org-1/export.png';
+
+  function makeDiscardService(overrides: {
+    prefixes?: string[];
+    trackedRow?: { id: string } | null;
+    removeFile?: (path: string) => Promise<void>;
+  } = {}) {
+    const adapter = {
+      removeFile: vi.fn().mockImplementation(overrides.removeFile ?? (async () => undefined)),
+    };
+    const repository = {
+      findAnyByPath: vi.fn().mockResolvedValue(overrides.trackedRow ?? null),
+    };
+    const storage = {
+      getOrgStoragePublicPrefixes: vi.fn().mockResolvedValue(
+        overrides.prefixes ?? ['https://app.example.com/uploads/'],
+      ),
+      resolveAdapterForFolder: vi.fn().mockResolvedValue(adapter),
+    };
+    const service = new FileService(repository as any, storage as any);
+    return { service, repository, storage, adapter };
+  }
+
+  it('removes an org-owned object that no File row tracks', async () => {
+    const { service, storage, adapter } = makeDiscardService();
+
+    await expect(
+      service.discardUntrackedStorageObject('org-1', filePath, 'folder-1'),
+    ).resolves.toBe(true);
+
+    expect(storage.resolveAdapterForFolder).toHaveBeenCalledWith('folder-1', 'org-1');
+    expect(adapter.removeFile).toHaveBeenCalledWith(filePath);
+  });
+
+  it('does nothing for a path outside the org storage prefixes', async () => {
+    const { service, adapter } = makeDiscardService();
+
+    await expect(
+      service.discardUntrackedStorageObject('org-1', 'https://evil.example.com/uploads/x.png'),
+    ).resolves.toBe(false);
+
+    expect(adapter.removeFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps an object that a live or trashed File row still references', async () => {
+    const { service, adapter } = makeDiscardService({ trackedRow: { id: 'trashed-1' } });
+
+    await expect(
+      service.discardUntrackedStorageObject('org-1', filePath),
+    ).resolves.toBe(false);
+
+    expect(adapter.removeFile).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for an empty path', async () => {
+    const { service, storage } = makeDiscardService();
+
+    await expect(service.discardUntrackedStorageObject('org-1', '')).resolves.toBe(false);
+
+    expect(storage.getOrgStoragePublicPrefixes).not.toHaveBeenCalled();
+  });
+});

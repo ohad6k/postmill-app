@@ -377,6 +377,22 @@ export class FileRepository {
     });
   }
 
+  /**
+   * Any row referencing this storage path, live or trashed. Cleanup of an
+   * untracked save-media export must treat a trashed row as still owning the
+   * bytes: restoring it later must not point at an object we just removed.
+   * Unlike getFileByPath this intentionally has no deletedAt filter.
+   */
+  findAnyByPath(org: string, filePath: string) {
+    return this._file.model.file.findFirst({
+      where: {
+        organizationId: org,
+        path: filePath,
+      },
+      select: { id: true },
+    });
+  }
+
   findInlineAssetByHash(org: string, hash: string) {
     return this._file.model.file.findFirst({
       where: {
