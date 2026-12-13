@@ -136,6 +136,12 @@ enforcement point (exact file/symbol). Cross-refs: `agents/backend.md`,
   is persisted on the grant at consent time, and is re-checked from the stored grant
   on every call — a revoked grant or expired token fails closed
   (`FederationRepository.findByAccessToken`).
+- **Grants need a live membership.** Consent is personal to the user + org, so
+  `FederationService.getUserInfo`/`installTemplate` return null/401 when the granting
+  `UserOrganization` is missing or disabled; token expiry alone is not authorization.
+  Admin removal (`OrganizationRepository.deleteTeamMember`) also deletes that
+  membership's OAuth authorizations and federation grants in the same transaction.
+
 - **Discovery uses the entered public app host.** `apps/frontend/src/proxy.ts` rewrites the exact
   `/.well-known/postmill-identity` path to `BACKEND_INTERNAL_URL` before auth redirects; both
   bundled nginx configurations route it directly to NestJS as a fast path. Advertised endpoints
@@ -143,6 +149,15 @@ enforcement point (exact file/symbol). Cross-refs: `agents/backend.md`,
   instances need no API subdomain; separate API hosts remain supported and advertise their
   configured issuer. `FEDERATION_ISSUER` remains the explicit override, followed by
   `NEXT_PUBLIC_OVERRIDE_BACKEND_URL`, `BACKEND_URL`, then `NEXT_PUBLIC_BACKEND_URL`.
+
+## OAuth access tokens
+
+- **A `pos_` token maps to an enabled membership, never a default role.**
+  `OAuthService.getOrgByOAuthToken` returns null when the granting user has no enabled
+  `UserOrganization` for the token's org, and `PublicAuthMiddleware` rejects that as
+  401 instead of falling back to `member`. Admin removal also deletes the grant row
+  (`OrganizationRepository.deleteTeamMember`); a self-leave is covered by the
+  fail-closed membership check even before its grant row is cleaned up.
 
 ## Template store OAuth client
 

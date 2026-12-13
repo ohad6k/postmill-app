@@ -275,6 +275,22 @@ export class FederationService {
     )?.roleRef?.key;
   }
 
+  /**
+   * A federation grant is only as good as the membership behind it. Leaving or
+   * being removed from the org deletes UserOrganization but not the grant row,
+   * so every token-use path must refuse a grant whose consenting membership is
+   * gone (or disabled) — never fall back to a role.
+   */
+  private hasActiveMembership(grant: {
+    organizationId: string;
+    user: { organizations: { organizationId: string; disabled?: boolean }[] };
+  }) {
+    const membership = grant.user.organizations.find(
+      (m) => m.organizationId === grant.organizationId
+    );
+    return !!membership && !membership.disabled;
+  }
+
   private buildClaims(
     grant: {
       organizationId: string;
@@ -334,7 +350,10 @@ export class FederationService {
     const grant = await this._federationRepository.findByCode(
       this.lookupHash(code)
     );
-    if (!grant) {
+    if (!grant || !this.hasActiveMembership(grant)) {
+      // Covers both an unknown/used code and a consenting membership that was
+      // removed between approval and exchange: an id_token carries the org
+      // claim, so it must not be minted without a live membership.
       throw new HttpException(
         { error: 'invalid_grant' },
         HttpStatus.BAD_REQUEST
@@ -422,7 +441,7 @@ export class FederationService {
     const grant = await this._federationRepository.findByAccessToken(
       this.lookupHash(accessToken)
     );
-    if (!grant) {
+    if (!grant || !this.hasActiveMembership(grant)) {
       return null;
     }
     return this.buildClaims(grant, this.sanitizeScope(grant.scope || undefined));
@@ -445,7 +464,7 @@ export class FederationService {
     const grant = await this._federationRepository.findByAccessToken(
       this.lookupHash(accessToken)
     );
-    if (!grant) {
+    if (!grant || !this.hasActiveMembership(grant)) {
       throw new HttpException({ error: 'invalid_token' }, HttpStatus.UNAUTHORIZED);
     }
 
