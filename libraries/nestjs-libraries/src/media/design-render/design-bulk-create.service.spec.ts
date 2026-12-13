@@ -167,6 +167,7 @@ const makeService = () => {
       return { id: file.id, path: file.path };
     }),
   };
+  const notificationService = { notify: vi.fn(async () => undefined) };
   const designExport = new DesignExportService(
     lifecycle as any,
     aiSettings as any,
@@ -181,11 +182,12 @@ const makeService = () => {
   const service = new DesignBulkCreateService(
     renderService as any, lifecycle as any, aiSettings as any, designService as any,
     designerDocService as any, fileService as any, storageService as any, aiMediaService as any,
-    designExport,
+    designExport, notificationService as any,
   );
   return {
     service, renderService, lifecycle, aiSettings, designService, designerDocService,
     fileService, storageService, aiMediaService, writes, localAdapter, readFile, designExport,
+    notificationService,
   };
 };
 
@@ -610,6 +612,72 @@ describe('DesignBulkCreateService processing', () => {
       status: 'completed', artifactUrl: '/uploads/org/artifact-9',
     }));
     expect(redis.has('design-bulk:payload:job-1')).toBe(false);
+  });
+
+  it('notifies the initiator that a finished batch is ready in its folder', async () => {
+    const { service, notificationService, aiSettings } = makeService();
+    seedPayload();
+
+    await service.processBulkCreate('job-1');
+
+    expect(aiSettings.updateMediaJob.mock.calls.some(([, , update]) => update.status === 'completed')).toBe(true);
+    expect(notificationService.notify).toHaveBeenCalledTimes(1);
+    expect(notificationService.notify).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      category: 'media',
+      title: 'Bulk Create finished',
+      message: 'Bulk Create "Campaign" finished: 2 designs and the batch ZIP are ready in the batch folder in Files.',
+      link: '/files?folderId=batch-folder',
+      metadata: {
+        mediaJobId: 'job-1',
+        exportOutcome: 'completed',
+        designCount: 2,
+        batchId: 'batch-1',
+        folderId: 'batch-folder',
+      },
+      targetUserIds: ['user-1'],
+      channels: { email: false, push: false, inApp: true },
+    });
+  });
+
+  it('falls back to the Designer batch when the finished batch has no folder', async () => {
+    const { service, notificationService } = makeService();
+    seedPayload();
+    const payload = JSON.parse(redis.get('design-bulk:payload:job-1')!);
+    delete payload.folderId;
+    redis.set('design-bulk:payload:job-1', JSON.stringify(payload));
+
+    await service.processBulkCreate('job-1');
+
+    expect(notificationService.notify).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Bulk Create "Campaign" finished: 2 designs and the batch ZIP are ready in the Designer batch.',
+      link: '/media/designer?batchId=batch-1',
+    }));
+  });
+
+  it('does not fan a completion notice out to the org when the initiator is unknown', async () => {
+    const { service, notificationService } = makeService();
+    seedPayload();
+    const payload = JSON.parse(redis.get('design-bulk:payload:job-1')!);
+    delete payload.userId;
+    redis.set('design-bulk:payload:job-1', JSON.stringify(payload));
+
+    await service.processBulkCreate('job-1');
+
+    expect(notificationService.notify).not.toHaveBeenCalled();
+  });
+
+  it('keeps a completed batch completed when the completion notice fails', async () => {
+    const { service, notificationService, aiSettings } = makeService();
+    notificationService.notify.mockRejectedValueOnce(new Error('notify down'));
+    seedPayload();
+
+    await service.processBulkCreate('job-1');
+
+    expect(notificationService.notify).toHaveBeenCalledTimes(1);
+    expect(aiSettings.updateMediaJob).toHaveBeenLastCalledWith('org-1', 'job-1', expect.objectContaining({
+      status: 'completed',
+    }));
   });
 
   it('keeps auto-fit settings and authored boxes stable for long flat and rich values', async () => {
