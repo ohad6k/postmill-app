@@ -18,14 +18,14 @@ import clsx from 'clsx';
 import { PageHeader } from '@postmill-ai/frontend/components/ui/page-header';
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
 import { useToaster } from '@postmill-ai/react/toaster/toaster';
-import { ancestorsOf, childrenOf, resolveFolderPath, useFolderDelete, useFolderDropTarget, type FolderItem } from '@postmill-ai/frontend/components/files/folder.utils';
+import { ancestorsOf, childrenOf, findFolder, resolveFolderPath, useFolderDelete, useFolderDropTarget, type FolderItem } from '@postmill-ai/frontend/components/files/folder.utils';
 import { FolderBreadcrumb } from '@postmill-ai/frontend/components/files/folder-breadcrumb';
 import { ContextMenu, type ContextMenuItem } from '@postmill-ai/frontend/components/ui/context-menu';
 import { useContextMenu } from '@postmill-ai/frontend/components/ui/use-context-menu';
 import { RenameDialog } from '@postmill-ai/frontend/components/files/rename-dialog';
 import { useMediaDirectory } from '@postmill-ai/react/helpers/use.media.directory';
 import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { EmptyState } from '@postmill-ai/frontend/components/ui/empty-state';
@@ -182,6 +182,7 @@ export const FileManager: FC<{
   const modals = useModals();
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const mediaDirectory = useMediaDirectory();
   const { openFile: openFileInDesigner, pendingFileId: designerPendingFileId } = useOpenFileInDesigner();
   const [page, setPage] = useState(0);
@@ -265,9 +266,17 @@ export const FileManager: FC<{
   // which makes deep links and browser Back/Forward work with no state to keep
   // in step. Only the tree can map a path of folder *names* to an id, so until
   // it has loaded the answer is the root.
+  //
+  // Media tools that only know the folder id link to `/files?folderId=<id>`
+  // (KAN-1824). Accept that form when there is no path, but the path stays the
+  // canonical URL — the effect below rewrites the query away once the tree can
+  // resolve it.
+  const queryFolderId =
+    urlSync && !urlSegments.length ? searchParams?.get('folderId') : null;
   const selectedFolderId = urlSync
     ? foldersData
-      ? resolveFolderPath(foldersData, urlSegments)
+      ? resolveFolderPath(foldersData, urlSegments) ??
+        (queryFolderId ? findFolder(foldersData, queryFolderId)?.id : null)
       : null
     : manualFolderId;
 
@@ -294,6 +303,20 @@ export const FileManager: FC<{
       router.replace(FILES_ROUTE, { scroll: false });
     }
   }, [urlSync, foldersData, urlSegments, router]);
+
+  // A `?folderId=` link is accepted for callers that only know the id, then
+  // replaced by the equivalent path — or by the root when the folder is gone —
+  // so the address bar always ends up in the single canonical form.
+  useEffect(() => {
+    if (!urlSync || !foldersData || urlSegments.length || !queryFolderId) return;
+    const segments = ancestorsOf(foldersData, queryFolderId).map(f =>
+      encodeURIComponent(f.name)
+    );
+    router.replace(
+      segments.length ? `${FILES_ROUTE}/${segments.join('/')}` : FILES_ROUTE,
+      { scroll: false }
+    );
+  }, [urlSync, foldersData, urlSegments, queryFolderId, router]);
 
   const params = new URLSearchParams({ page: String(page + 1) });
   if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());

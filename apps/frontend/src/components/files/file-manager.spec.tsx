@@ -8,6 +8,7 @@ const mockReplace = vi.fn();
 let mockPermissionAllowed = true;
 const mockPushState = vi.spyOn(window.history, 'pushState');
 const navigation = { pathname: '/files' };
+let searchParams = new URLSearchParams();
 
 vi.mock('@postmill-ai/react/translation/get.transation.service.client', () => ({
   useT: () => (_key: string, fallback: string, vars?: Record<string, unknown>) =>
@@ -36,6 +37,7 @@ vi.mock('@postmill-ai/react/toaster/toaster', () => ({
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace }),
   usePathname: () => navigation.pathname,
+  useSearchParams: () => searchParams,
 }));
 vi.mock('@postmill-ai/frontend/components/layout/new-modal', () => ({
   useModals: () => ({ openModal: vi.fn(), closeAll: vi.fn() }),
@@ -105,6 +107,7 @@ beforeEach(() => {
   mockPushState.mockClear();
   window.history.replaceState(null, '', '/files');
   navigation.pathname = '/files';
+  searchParams = new URLSearchParams();
   respondWith();
 });
 afterEach(cleanup);
@@ -381,6 +384,37 @@ describe('FileManager URL sync', () => {
     await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1a'));
     const trail = await screen.findByLabelText('Folder path');
     expect(trail.textContent).toContain('Logos');
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('opens the folder named by a ?folderId link and rewrites it to the path', async () => {
+    // Media-tool "Open in Files" links only know the folder id, so they link
+    // to `/files?folderId=<id>`. The route must open that folder (KAN-1824)
+    // and canonicalize the address bar to the path form it owns.
+    searchParams = new URLSearchParams('folderId=d1a');
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=d1a'));
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith('/files/Brand%20assets/Logos', { scroll: false })
+    );
+    const trail = await screen.findByLabelText('Folder path');
+    expect(trail.textContent).toContain('Logos');
+  });
+
+  it('shows the root for a ?folderId that no longer exists', async () => {
+    searchParams = new URLSearchParams('folderId=deleted-folder');
+    renderManager({ urlSync: true });
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/files', { scroll: false }));
+    expect(lastFilesQuery()).toContain('folderId=null');
+  });
+
+  it('ignores ?folderId in picker hosts that do not own the location', async () => {
+    searchParams = new URLSearchParams('folderId=d1a');
+    renderManager({ standalone: false, sidebarMode: 'drawer' });
+
+    await waitFor(() => expect(lastFilesQuery()).toContain('folderId=null'));
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
