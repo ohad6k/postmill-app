@@ -439,34 +439,85 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
+        // Each /files/save-media call persists one Transloadit result on its
+        // own. Settle the batch so a refused or unreachable response cannot
+        // discard the rows that did save or leave the composer lock set.
+        const settled = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+
+            // A non-2xx response still has a parseable JSON error envelope.
+            // Without this guard the envelope is handed to the host as a
+            // media row instead of being reported as a failed save.
+            if (!response.ok) {
+              throw new Error(
+                `save-media refused ${name} with ${response.status}`
+              );
+            }
+
+            return { file: await response.json(), order };
+          })
+        );
+
+        const loadAllMedia = settled
+          .flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
           )
-        )
           .sort((a, b) => {
             return a.order - b.order;
           })
           .map((p) => p.file);
 
+        const failedNames = settled.flatMap((result, index) =>
+          result.status === 'rejected' ? [toSave[index].name] : []
+        );
+
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
-          callbacksRef.current.onFileUploadSuccess?.(savedFile);
+
+        // Emit the warning before invoking the host callbacks so a throwing
+        // callback cannot suppress the failure notice.
+        if (failedNames.length > 0) {
+          const failedFiles = failedNames.join(', ');
+          toastRef.current.show(
+            toSave.length > 1
+              ? tRef.current(
+                  'upload_save_partial',
+                  'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                  {
+                    saved: loadAllMedia.length,
+                    total: toSave.length,
+                    files: failedFiles,
+                    interpolation: { escapeValue: false },
+                  }
+                )
+              : tRef.current(
+                  'upload_save_failed',
+                  'Could not save the uploaded media "{{file}}".',
+                  {
+                    file: failedFiles,
+                    interpolation: { escapeValue: false },
+                  }
+                ),
+            'warning'
+          );
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+
+        // Never confirm an empty batch: the host treats the callback as proof
+        // that at least one row was delivered.
+        if (loadAllMedia.length > 0) {
+          for (const savedFile of loadAllMedia) {
+            callbacksRef.current.onFileUploadSuccess?.(savedFile);
+          }
+          callbacksRef.current.onUploadSuccess(loadAllMedia);
+        }
         return;
       }
 
