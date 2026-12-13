@@ -25,6 +25,7 @@ import { useUtmUrl } from '@postmill-ai/helpers/utils/utm.saver';
 import { useTrack } from '@postmill-ai/react/helpers/use.track';
 import { TrackEnum } from '@postmill-ai/nestjs-libraries/user/track.enum';
 import { useT } from '@postmill-ai/react/translation/get.transation.service.client';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 import { FinishTrial } from '@postmill-ai/frontend/components/billing/finish.trial';
 import { newDayjs } from '@postmill-ai/frontend/components/layout/set.timezone';
 import { useDubClickId } from '@postmill-ai/frontend/components/layout/dubAnalytics';
@@ -250,14 +251,30 @@ const Accept: FC<{ resolve: (res: boolean) => void }> = ({ resolve }) => {
 
   const apply = useCallback(async () => {
     setLoading(true);
-    await fetch('/billing/apply-discount', {
-      method: 'POST',
-    });
+    try {
+      const res = await fetch('/billing/apply-discount', {
+        method: 'POST',
+      });
+      // `useFetch` resolves handled refusals (402/403/406) with the raw Response
+      // instead of throwing. Keep the offer open and surface the failure instead
+      // of confirming a discount the server refused.
+      if (!res.ok) {
+        toaster.show(
+          await readErrorMessage(res, t('error_occurred', 'An error occurred. Please try again.')),
+          'warning'
+        );
+        return;
+      }
 
-    resolve(true);
-    toaster.show(
-      t('billing_50_discount_applied_successfully', '50% discount applied successfully')
-    );
+      resolve(true);
+      toaster.show(
+        t('billing_50_discount_applied_successfully', '50% discount applied successfully')
+      );
+    } catch {
+      toaster.show(t('error_occurred', 'An error occurred. Please try again.'), 'warning');
+    } finally {
+      setLoading(false);
+    }
   }, [fetch, resolve, toaster, t]);
 
   return (

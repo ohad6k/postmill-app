@@ -13,6 +13,7 @@ import { FilePreview } from './file-preview';
 import { formatVideoDuration, getDesignLabel, getFilePresentation } from './file-presentation';
 import { useOpenFileInDesigner } from './use-open-file-in-designer';
 import { VideoPosterControls } from './video-poster-controls';
+import { readErrorMessage } from '@postmill-ai/frontend/components/media-tools/designer/read-error-message';
 
 const formatDate = (dateStr: string) => {
   try {
@@ -115,10 +116,19 @@ export const FileDetailsPanel: FC<{
   }, [name, displayName, file, fetch, onRefresh]);
 
   const handleSaveDescription = useCallback(async () => {
-    await fetch(`/files/${file.id}/description`, {
+    const res = await fetch(`/files/${file.id}/description`, {
       method: 'PUT',
       body: JSON.stringify({ description }),
     });
+    // Refusals (402/403/406) resolve through `useFetch`; don't refresh or report
+    // the description as saved when the server rejected the write.
+    if (!res.ok) {
+      toaster.show(
+        await readErrorMessage(res, t('failed_to_save_description', 'Failed to save description')),
+        'warning'
+      );
+      return;
+    }
     onRefresh();
     toaster.show(t('description_saved', 'Description saved'), 'success');
   }, [description, file, fetch, onRefresh, toaster, t]);
@@ -154,7 +164,16 @@ export const FileDetailsPanel: FC<{
   }, [file, mediaDirectory, toaster, t]);
 
   const handleDelete = useCallback(async () => {
-    await fetch(`/files/${file.id}/trash`, { method: 'POST' });
+    const res = await fetch(`/files/${file.id}/trash`, { method: 'POST' });
+    // Keep the panel open and the file visible when the trash call is refused;
+    // closing here would make the refusal look like a deletion.
+    if (!res.ok) {
+      toaster.show(
+        await readErrorMessage(res, t('failed_to_delete_file', 'Failed to delete file')),
+        'warning'
+      );
+      return;
+    }
     onRefresh();
     onClose();
     toaster.show(t('file_moved_to_trash', 'File moved to trash'), 'success');

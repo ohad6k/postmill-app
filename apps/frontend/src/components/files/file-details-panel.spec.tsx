@@ -191,3 +191,83 @@ describe('FileDetailsPanel — design previews and Designer actions', () => {
     expect(screen.queryByText('Open in Designer')).toBeNull();
   });
 });
+
+describe('FileDetailsPanel — refused writes', () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    mockPush.mockReset();
+    mockToast.mockReset();
+  });
+
+  afterEach(cleanup);
+
+  it('does not report a saved description when the server refuses the write', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'You cannot edit this file' }),
+    });
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={vi.fn()} onRefresh={onRefresh} />);
+
+    const description = screen.getByPlaceholderText('Add a description...');
+    fireEvent.change(description, { target: { value: 'New copy' } });
+    fireEvent.blur(description);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('You cannot edit this file', 'warning')
+    );
+    expect(mockToast).not.toHaveBeenCalledWith('Description saved', 'success');
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('keeps the panel open and the file visible when the trash call is refused', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({ message: 'Your role cannot delete files' }),
+    });
+    const onClose = vi.fn();
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={onClose} onRefresh={onRefresh} />);
+
+    fireEvent.click(screen.getByText('Delete'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Your role cannot delete files', 'warning')
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalledWith('File moved to trash', 'success');
+  });
+
+  it('reports the description as saved once the server accepts the write', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={vi.fn()} onRefresh={onRefresh} />);
+
+    const description = screen.getByPlaceholderText('Add a description...');
+    fireEvent.change(description, { target: { value: 'New copy' } });
+    fireEvent.blur(description);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('Description saved', 'success')
+    );
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('reports trashed once the server accepts the trash call', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    const onClose = vi.fn();
+    const onRefresh = vi.fn();
+    render(<FileDetailsPanel file={file} onClose={onClose} onRefresh={onRefresh} />);
+
+    fireEvent.click(screen.getByText('Delete'));
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith('File moved to trash', 'success')
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
