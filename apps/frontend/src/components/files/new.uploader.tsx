@@ -520,9 +520,9 @@ export function useUppyUploader(props: {
         if (failed.length > 0) {
           // Name the first few failures so the toast stays readable; the count
           // keeps the rest accounted for. Sticky: the paid export is not in the
-          // library, and the user must still see that after the next page
-          // loads. The artifact remains in the owning storage provider, so it
-          // is not retried automatically.
+          // library, so the notice stays until dismissed instead of vanishing
+          // after 4.2s. The artifact remains in the owning storage provider, so
+          // it is not retried automatically.
           const failedNames = failed.map((failure) => failure.name);
           const visibleNames = failedNames.slice(0, 3).join(', ');
           const files =
