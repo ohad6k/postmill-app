@@ -16,6 +16,7 @@ vi.mock('@postmill-ai/frontend/components/composer/editor', () => ({
     <div
       data-testid="finisher-editor"
       data-value={props.value}
+      data-disable-media={String(!!props.disableMedia)}
       aria-label={props.ariaLabel}
     />
   ),
@@ -89,6 +90,14 @@ describe('ThreadFinisher', () => {
       'Share this thread with your audience'
     );
     expect(editor.getAttribute('data-value')).not.toMatch(/RT|tweet/);
+  });
+
+  it('disables media on its text-only editor', () => {
+    renderFinisher('threads');
+
+    expect(
+      screen.getByTestId('finisher-editor').getAttribute('data-disable-media')
+    ).toBe('true');
   });
 
   it('retains the X-specific default', async () => {

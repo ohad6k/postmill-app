@@ -652,6 +652,8 @@ export const Editor: FC<{
   setImages?: (value: any[]) => void;
   appendImages?: (value: any[]) => void;
   editable?: boolean;
+  /** Fields that cannot store media (the thread finisher) must not start uploads. */
+  disableMedia?: boolean;
   validateChars?: boolean;
   comments: boolean | 'no-media';
   identifier?: string;
@@ -672,6 +674,7 @@ export const Editor: FC<{
     num,
     identifier,
     appendImages,
+    disableMedia,
     dummy,
     chars,
     childButton,
@@ -727,10 +730,33 @@ export const Editor: FC<{
   );
   const [loading, setLoading] = useState(false);
 
+  // The thread finisher stores plain text only, so it has no media destination.
+  // A missing append handler is treated the same way: uploading would persist
+  // the file to Files and then have nowhere to attach it.
+  const mediaDisabled = !!disableMedia || !appendImages;
+  const notifyMediaUnavailable = useCallback(() => {
+    toaster.show(
+      t(
+        'media_upload_not_available',
+        "Media can't be added to this field. Add it to your post instead."
+      ),
+      'warning'
+    );
+  }, [toaster, t]);
+
   const uppy = useUppyUploader({
     onUploadSuccess: (result: any) => {
-      appendImages(result);
-      uppy.clear();
+      try {
+        if (mediaDisabled) {
+          notifyMediaUnavailable();
+        } else {
+          appendImages!(result);
+        }
+      } finally {
+        // Always release the uploader, even when the host's append handler
+        // throws, so the composer cannot get stuck in an uploading state.
+        uppy.clear();
+      }
     },
     allowedFileTypes: 'image/*,video/mp4',
     onStart: () => {},
@@ -739,6 +765,11 @@ export const Editor: FC<{
 
   const onDrop = useCallback(
     (acceptedFiles: File[]) => {
+      if (mediaDisabled) {
+        notifyMediaUnavailable();
+        return;
+      }
+
       const totalSize = acceptedFiles.reduce((acc, file) => acc + file.size, 0);
 
       if (totalSize > MAX_UPLOAD_SIZE) {
@@ -758,7 +789,7 @@ export const Editor: FC<{
         uppy.addFile(file);
       }
     },
-    [uppy, toaster, t]
+    [uppy, toaster, t, mediaDisabled, notifyMediaUnavailable]
   );
 
   const paste = useCallback(
@@ -783,6 +814,11 @@ export const Editor: FC<{
         }
       }
 
+      if (files.length > 0 && mediaDisabled) {
+        notifyMediaUnavailable();
+        return;
+      }
+
       const totalSize = files.reduce((acc, file) => acc + file.size, 0);
 
       if (totalSize > MAX_UPLOAD_SIZE) {
@@ -804,7 +840,7 @@ export const Editor: FC<{
         uppy.addFile(file);
       }
     },
-    [uppy, num, comments, toaster, t]
+    [uppy, num, comments, toaster, t, mediaDisabled, notifyMediaUnavailable]
   );
 
   const { getRootProps, isDragActive } = useDropzone({
@@ -903,7 +939,12 @@ export const Editor: FC<{
                 !isDragActive ? 'pointer-events-none opacity-0' : 'opacity-100'
               )}
             >
-              {t('drop_files_here_to_upload', 'Drop your files here to upload')}
+              {mediaDisabled
+                ? t(
+                    'media_upload_not_available',
+                    "Media can't be added to this field. Add it to your post instead."
+                  )
+                : t('drop_files_here_to_upload', 'Drop your files here to upload')}
             </div>
             <div className="px-[10px] pt-[10px] lg:custom:pt-[4px] bg-newBgColorInner rounded-t-[6px] relative z-99">
               <OnlyEditor
