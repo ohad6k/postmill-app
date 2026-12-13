@@ -102,3 +102,16 @@ describe('HashnodeProvider.fetchComments', () => {
     ).resolves.toEqual({ comments: [], nextCursor: undefined });
   });
 });
+
+describe('HashnodeProvider comment likes capability', () => {
+  it('advertises likes as unsupported and exposes no likeComment stub', () => {
+    const provider = new HashnodeProvider();
+
+    expect(provider.commentsCapabilities).toEqual({
+      read: true,
+      reply: true,
+      like: false,
+    });
+    expect((provider as any).likeComment).toBeUndefined();
+  });
+});

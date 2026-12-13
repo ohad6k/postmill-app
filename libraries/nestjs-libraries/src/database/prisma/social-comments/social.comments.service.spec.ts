@@ -83,6 +83,119 @@ describe('SocialCommentsService — controller-moved logic', () => {
         providerName: 'X',
       });
     });
+
+    it('marks an inbox comment unlikeable when its pinned provider cannot like comments', async () => {
+      repository.getInbox.mockResolvedValue({
+        comments: [
+          {
+            id: 'comment-1',
+            post: {
+              id: 'post-1',
+              integration: {
+                name: 'Hashnode',
+                providerIdentifier: 'hashnode',
+                providerVersion: 'v1',
+              },
+            },
+          },
+        ],
+        nextCursor: undefined,
+      });
+      integrationManager.getSocialIntegrationUnchecked = vi.fn().mockReturnValue({
+        commentsCapabilities: { read: true, reply: true, like: false },
+      });
+
+      const result = await service.getInbox('org-1', 'user-1', {});
+
+      expect(result.comments[0].canLike).toBe(false);
+      expect(integrationManager.getSocialIntegrationUnchecked).toHaveBeenCalledWith(
+        'hashnode',
+        'v1',
+      );
+    });
+  });
+
+  describe('comment likes capability', () => {
+    const post = {
+      id: 'post-1',
+      organizationId: 'org-1',
+      integrationId: 'integration-1',
+      releaseId: 'release-1',
+      integration: {
+        id: 'integration-1',
+        organizationId: 'org-1',
+        providerIdentifier: 'tiktok',
+        providerVersion: 'v1',
+        providerConfigId: null,
+        internalId: 'internal-1',
+        token: 'token',
+        tokenExpiration: null,
+      },
+    } as any;
+
+    beforeEach(() => {
+      postsService.getPostById = vi.fn().mockResolvedValue(post);
+      repository.getComments = vi.fn().mockResolvedValue([]);
+      repository.getUnreadCount = vi.fn().mockResolvedValue(0);
+      repository.getCommentById = vi.fn().mockResolvedValue({
+        id: 'comment-1',
+        postId: 'post-1',
+        integrationId: 'integration-1',
+        platformCommentId: 'platform-1',
+        authorId: 'author-1',
+        authorName: 'Author',
+        likeCount: 0,
+        platformCreatedAt: new Date(),
+      });
+      repository.upsertComment = vi.fn();
+    });
+
+    it('tells the post-detail UI when the provider cannot like comments', async () => {
+      integrationManager.getSocialIntegrationUnchecked = vi.fn().mockReturnValue({
+        commentsCapabilities: { read: true, reply: true, like: false },
+      });
+
+      await expect(
+        service.getComments('org-1', 'user-1', 'post-1'),
+      ).resolves.toMatchObject({ canLike: false });
+    });
+
+    it('keeps likes enabled when the provider supports them', async () => {
+      integrationManager.getSocialIntegrationUnchecked = vi.fn().mockReturnValue({
+        commentsCapabilities: { read: true, reply: true, like: true },
+      });
+
+      await expect(
+        service.getComments('org-1', 'user-1', 'post-1'),
+      ).resolves.toMatchObject({ canLike: true });
+    });
+
+    it('rejects an unsupported like without calling the adapter or persisting state', async () => {
+      const likeComment = vi.fn();
+      integrationManager.getSocialIntegrationUnchecked = vi.fn().mockReturnValue({
+        commentsCapabilities: { read: true, reply: true, like: false },
+        likeComment,
+      });
+
+      await expect(
+        service.likeComment('org-1', 'user-1', 'post-1', 'comment-1', true),
+      ).rejects.toThrow('Liking comments is not supported for this channel');
+
+      expect(likeComment).not.toHaveBeenCalled();
+      expect(repository.upsertComment).not.toHaveBeenCalled();
+    });
+
+    it('rejects a provider that cannot like comments and exposes no adapter method', async () => {
+      integrationManager.getSocialIntegrationUnchecked = vi.fn().mockReturnValue({
+        commentsCapabilities: { read: true, reply: true, like: false },
+      });
+
+      await expect(
+        service.likeComment('org-1', 'user-1', 'post-1', 'comment-1', true),
+      ).rejects.toThrow('Liking comments is not supported for this channel');
+
+      expect(repository.upsertComment).not.toHaveBeenCalled();
+    });
   });
 
   describe('parseInboxFilters', () => {

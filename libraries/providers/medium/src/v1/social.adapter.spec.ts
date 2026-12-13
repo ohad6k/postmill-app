@@ -76,3 +76,16 @@ describe('MediumProvider.authenticate (S-19)', () => {
     expect(result).toBe('Invalid credentials');
   });
 });
+
+describe('MediumProvider comment likes capability', () => {
+  it('advertises likes as unsupported and exposes no likeComment stub', () => {
+    const provider = new MediumProvider();
+
+    expect(provider.commentsCapabilities).toEqual({
+      read: false,
+      reply: false,
+      like: false,
+    });
+    expect((provider as any).likeComment).toBeUndefined();
+  });
+});

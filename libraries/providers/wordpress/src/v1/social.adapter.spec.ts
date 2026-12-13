@@ -123,3 +123,16 @@ describe('WordpressProvider.authenticate (S-10)', () => {
     expect(result).toBe('Invalid credentials');
   });
 });
+
+describe('WordpressProvider comment likes capability', () => {
+  it('advertises likes as unsupported and exposes no likeComment stub', () => {
+    const provider = new WordpressProvider();
+
+    expect(provider.commentsCapabilities).toEqual({
+      read: true,
+      reply: true,
+      like: false,
+    });
+    expect((provider as any).likeComment).toBeUndefined();
+  });
+});

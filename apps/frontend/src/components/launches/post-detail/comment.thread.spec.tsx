@@ -282,6 +282,24 @@ describe('CommentThread', () => {
     expect(screen.getByText('J')).toBeTruthy();
   });
 
+  it('hides the like button when the provider cannot like comments', () => {
+    stubSwr({
+      data: {
+        comments: [buildComment('c1')],
+        canLike: false,
+      },
+    });
+    render(
+      <CommentThread
+        postId="p1"
+        integrationId="i1"
+        releaseId="r1"
+        integrationName="TikTok"
+      />
+    );
+    expect(screen.queryByLabelText('Like')).toBeNull();
+  });
+
   it('like button triggers POST to like endpoint', async () => {
     mockFetchFn.mockResolvedValueOnce({ ok: true });
     stubSwr({
@@ -289,6 +307,7 @@ describe('CommentThread', () => {
         comments: [
           buildComment('c1', { id: 'c1', likeCount: 5, likedByMe: false }),
         ],
+        canLike: true,
       },
     });
     render(
@@ -313,6 +332,7 @@ describe('CommentThread', () => {
         comments: [
           buildComment('c1', { id: 'c1', likedByMe: true }),
         ],
+        canLike: true,
       },
     });
     render(
@@ -336,6 +356,7 @@ describe('CommentThread', () => {
         comments: [
           buildComment('c1', { likeCount: 5 }),
         ],
+        canLike: true,
       },
     });
     render(
@@ -355,6 +376,7 @@ describe('CommentThread', () => {
         comments: [
           buildComment('c1', { likeCount: 0 }),
         ],
+        canLike: true,
       },
     });
     render(

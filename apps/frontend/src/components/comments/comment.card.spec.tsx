@@ -99,4 +99,28 @@ describe('CommentCard', () => {
     expect(screen.getByText(/negative/i)).toBeTruthy();
     expect(screen.getByText(/high/i)).toBeTruthy();
   });
+
+  it('shows the like button when the provider can like comments', () => {
+    render(
+      <CommentCard
+        comment={{ ...baseComment, canLike: true }}
+        onChanged={vi.fn()}
+        enableLike
+      />
+    );
+
+    expect(screen.getByLabelText('Like')).toBeTruthy();
+  });
+
+  it('hides the like button when the provider cannot like comments', () => {
+    render(
+      <CommentCard
+        comment={{ ...baseComment, canLike: false }}
+        onChanged={vi.fn()}
+        enableLike
+      />
+    );
+
+    expect(screen.queryByLabelText('Like')).toBeNull();
+  });
 });
