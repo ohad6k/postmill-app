@@ -692,6 +692,7 @@ function makePostsService(overrides: Record<string, any> = {}) {
     changeDate: vi.fn().mockResolvedValue({ date: '2030-01-01' }),
     changeGroupDate: vi.fn().mockResolvedValue([{ id: 'p1' }, { id: 'p2' }]),
     createOrUpdatePost: vi.fn(),
+    createOrUpdatePostGroup: vi.fn(),
     countPostsFromDay: vi.fn().mockResolvedValue(0),
     getScheduledPostDates: vi.fn().mockResolvedValue([]),
     getPostsCountsByDates: vi.fn().mockResolvedValue([]),
@@ -863,6 +864,55 @@ describe('connected channel provider resolution', () => {
       expect(postRepository.createOrUpdatePost).not.toHaveBeenCalled();
     }
   );
+
+  it('persists every body of an edited group in one batch', async () => {
+    const { service, integrationManager, postRepository } = makePostsService();
+    integrationManager.getSocialIntegration.mockResolvedValue(provider());
+    postRepository.createOrUpdatePostGroup.mockResolvedValue({
+      results: [
+        [{ id: 'post-a', state: 'QUEUE', integration: { providerVersion: 'v1' } }],
+        [{ id: 'post-b', state: 'QUEUE', integration: { providerVersion: 'v1' } }],
+      ],
+    });
+    const startSpy = vi.spyOn(service, 'startWorkflow').mockResolvedValue(undefined);
+
+    const result = await service.createPost(
+      'org-1',
+      {
+        type: 'schedule',
+        date: '2099-01-01T10:00:00',
+        shortLink: false,
+        tags: [],
+        posts: [
+          {
+            integration: { id: 'int-1' },
+            group: 'group-1',
+            settings: { __type: 'x' },
+            value: [{ content: 'First channel', image: [], delay: 0 }],
+          },
+          {
+            integration: { id: 'int-2' },
+            group: 'group-1',
+            settings: { __type: 'x' },
+            value: [{ content: 'Second channel', image: [], delay: 0 }],
+          },
+        ],
+      } as any,
+      'WEB'
+    );
+
+    expect(postRepository.createOrUpdatePostGroup).toHaveBeenCalledTimes(1);
+    expect(postRepository.createOrUpdatePostGroup.mock.calls[0][3]).toEqual([
+      expect.objectContaining({ group: 'group-1', integration: { id: 'int-1' } }),
+      expect.objectContaining({ group: 'group-1', integration: { id: 'int-2' } }),
+    ]);
+    expect(postRepository.createOrUpdatePost).not.toHaveBeenCalled();
+    expect(startSpy).toHaveBeenCalledTimes(2);
+    expect(result).toEqual([
+      { postId: 'post-a', integration: 'int-1' },
+      { postId: 'post-b', integration: 'int-2' },
+    ]);
+  });
 });
 
 describe('internal post comments', () => {

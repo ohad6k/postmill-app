@@ -36,8 +36,11 @@ const useAutoSignatures = (isNewPost: boolean) => {
 };
 
 // A group edit returns every channel's thread as a flat list: roots first,
-// then their children. Group by thread root so each channel is seeded with its
-// own content instead of every channel's posts becoming threads of one channel.
+// then their children. Group by the thread root's integration so each channel
+// is seeded with its own content. Keying on the root id instead would split a
+// flat thread (the agent's manual composer supplies every post without a
+// parent) into one "channel" per post, and the toggle-style channel selector
+// would remove the same integration on the second add.
 const groupPostsByChannel = (posts: any[]) => {
   const byId = new Map<string, any>((posts || []).map((post) => [post.id, post]));
   const rootOf = (post: any): any => {
@@ -56,13 +59,15 @@ const groupPostsByChannel = (posts: any[]) => {
   const channels = new Map<string, { root: any; thread: any[] }>();
   for (const post of posts || []) {
     const root = rootOf(post);
-    if (!root) {
+    const integrationId = root?.integration?.id || post?.integration?.id;
+    const key = integrationId || root?.id;
+    if (!key) {
       continue;
     }
-    let channel = channels.get(root.id);
+    let channel = channels.get(key);
     if (!channel) {
       channel = { root, thread: [] };
-      channels.set(root.id, channel);
+      channels.set(key, channel);
     }
     channel.thread.push(post);
   }
