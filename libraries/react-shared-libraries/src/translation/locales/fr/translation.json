@@ -8463,5 +8463,9 @@
   "remote_delete_partial_explanation": "Les suppressions réussies sur les plateformes sont irréversibles. La publication reste dans Postmill pour vous permettre de réessayer les canaux en échec.",
   "remote_delete_confirmation_one": "Supprimer définitivement {{count}} publication publiée de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
   "remote_delete_confirmation_many": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
-  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible."
+  "remote_delete_confirmation_other": "Supprimer définitivement {{count}} publications publiées de Postmill et de toutes les plateformes compatibles. Cette action est irréversible.",
+  "files_uploaded_to_folder": "Fichiers importés dans « {{folder}} »",
+  "files_uploaded_to_other_folder": "Fichiers importés dans un autre dossier",
+  "open_folder": "Ouvrir le dossier",
+  "dismiss_upload_notice": "Fermer l’avis d’importation"
 }
