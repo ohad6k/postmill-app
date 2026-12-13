@@ -17,6 +17,8 @@ const expectedEnglish = {
   content_packs_permission_body: 'You do not have permission to manage content packs. Ask an organization admin to configure this, or skip this step.',
   add_color: 'Add color',
   no_colors_yet: 'No colors yet',
+  color_palette: 'Your brand colors',
+  brand_enforcement_description_v2: "When on, you'll get a gentle heads-up before saving a design that uses colors or fonts outside your brand.",
   replace: 'Replace',
   saving: 'Saving...',
   brand_create_failed: 'Failed to create brand',
