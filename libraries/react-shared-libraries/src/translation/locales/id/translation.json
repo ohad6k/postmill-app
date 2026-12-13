@@ -4408,6 +4408,8 @@
   "file_size_kb": "{{size}} KB",
   "file_size_mb": "{{size}} MB",
   "upload_max_size_toast": "Ukuran maksimum yang diizinkan adalah {{size}}MB.",
+  "upload_save_unconfirmed": "Tersimpan {{saved}} dari {{total}} file. Tidak dapat memastikan: {{files}}. Periksa pustaka Files Anda sebelum mengunggahnya lagi — mungkin file sudah ada di sana.",
+  "upload_save_unconfirmed_single": "Tidak dapat memastikan bahwa {{file}} tersimpan. File mungkin sudah ada di pustaka Files; periksa di sana sebelum mengunggahnya lagi.",
   "stock_import_fallback": "impor-stok",
   "ai_image": "Gambar AI",
   "ai_video": "Video AI",

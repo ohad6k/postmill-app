@@ -165,6 +165,30 @@ const readXhrErrorMessage = async (
   );
 };
 
+// A rejected /files/save-media call does not prove the File row was not
+// persisted: the insert can commit before the response is lost (a dropped
+// connection) or before the client finds it unreadable. The Files library is
+// the source of truth, so a rejected call is reconciled against it before the
+// user is told anything. The probe is bounded so a stalled lookup cannot leave
+// the uploader locked forever.
+export const SAVE_MEDIA_LOOKUP_TIMEOUT_MS = 5000;
+
+const LOOKUP_TIMED_OUT = Symbol('save-media-lookup-timeout');
+
+const raceLookupTimeout = <T,>(
+  promise: Promise<T>,
+  timeoutMs: number
+): Promise<T | typeof LOOKUP_TIMED_OUT> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<typeof LOOKUP_TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(LOOKUP_TIMED_OUT), timeoutMs);
+    (timer as unknown as { unref?: () => void }).unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+};
+
 export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   override async prepareUpload(fileIDs: string[]) {
     const { files } = this.uppy.getState();
@@ -412,6 +436,44 @@ export function useUppyUploader(props: {
       if (!hasErrorInfo) uppy.info(message, 'error', 5000);
       callbacksRef.current.onFileUploadError?.(file, message);
     });
+
+    // The persisted File row is the source of truth for a save whose response
+    // was lost. Identify it by the exact stored path (the artifact URL) rather
+    // than the name alone, so an unrelated same-named file is never confirmed.
+    const findPersistedMedia = async (
+      name: string,
+      path: string
+    ): Promise<
+      { status: 'found'; file: any } | { status: 'missing' | 'unknown' }
+    > => {
+      const lookup = (async (): Promise<
+        { status: 'found'; file: any } | { status: 'missing' | 'unknown' }
+      > => {
+        try {
+          const response = await fetchRef.current(
+            `/files/search?q=${encodeURIComponent(name)}`
+          );
+          if (!response.ok) {
+            return { status: 'unknown' };
+          }
+          const rows = await response.json();
+          if (!Array.isArray(rows)) {
+            return { status: 'unknown' };
+          }
+          const file = rows.find((row) => row?.path === path);
+          return file ? { status: 'found', file } : { status: 'missing' };
+        } catch {
+          return { status: 'unknown' };
+        }
+      })();
+
+      const result = await raceLookupTimeout(
+        lookup,
+        SAVE_MEDIA_LOOKUP_TIMEOUT_MS
+      );
+      return result === LOOKUP_TIMED_OUT ? { status: 'unknown' } : result;
+    };
+
     uppy.on('complete', async (result) => {
       removeSuccessfulFiles([...result.successful].map((file) => file.id));
 
@@ -439,34 +501,93 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
+        // Each artifact persists its own File row. Settle the calls
+        // independently so one rejected call cannot discard the rows that did
+        // save, and so the composer lock is released either way.
+        const settled = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => ({
+            file: await (
+              await fetchRef.current('/files/save-media', {
+                method: 'POST',
+                body: JSON.stringify({
+                  name,
+                  originalName,
+                  path,
+                }),
+              })
+            ).json(),
+            order,
+          }))
+        );
+
+        // A rejected call may still have committed its row. Reconcile it
+        // against the Files library and treat a confirmed row as saved, so the
+        // composer receives it and the user is not told the save failed.
+        const outcomes = await Promise.all(
+          settled.map(async (result, index) => {
+            if (result.status === 'fulfilled') {
+              return { status: 'saved' as const, ...result.value };
+            }
+
+            const { name, path, order } = toSave[index];
+            const persisted = await findPersistedMedia(name, path);
+            if (persisted.status === 'found') {
+              return { status: 'saved' as const, file: persisted.file, order };
+            }
+            return { status: 'unconfirmed' as const, name, order };
           })
-          .map((p) => p.file);
+        );
+
+        const loadAllMedia: any[] = [];
+        const unconfirmedNames: string[] = [];
+        for (const outcome of outcomes.sort((a, b) => a.order - b.order)) {
+          if (outcome.status === 'saved') {
+            loadAllMedia.push(outcome.file);
+          } else {
+            unconfirmedNames.push(outcome.name);
+          }
+        }
 
         setLockedRef.current(false);
         fileOrderIndex = 0;
+        if (unconfirmedNames.length > 0) {
+          // The row may already be in the library (the insert committed but
+          // the response was lost). Say so instead of reporting a definite
+          // failure, so the user checks Files rather than retrying into a
+          // duplicate. Emit before the host callbacks so a throwing callback
+          // cannot suppress the notice.
+          toastRef.current.show(
+            toSave.length > 1
+              ? tRef.current(
+                  'upload_save_unconfirmed',
+                  'Saved {{saved}} of {{total}} files. Could not confirm: {{files}}. Check your Files library before uploading them again — they may already be there.',
+                  {
+                    saved: loadAllMedia.length,
+                    total: toSave.length,
+                    files: unconfirmedNames.join(', '),
+                    interpolation: { escapeValue: false },
+                  }
+                )
+              : tRef.current(
+                  'upload_save_unconfirmed_single',
+                  'Could not confirm that {{file}} was saved. It may already be in your Files library; check there before uploading it again.',
+                  {
+                    file: unconfirmedNames[0],
+                    interpolation: { escapeValue: false },
+                  }
+                ),
+            'warning',
+            '/files',
+            tRef.current('files', 'Files')
+          );
+        }
+
         for (const savedFile of loadAllMedia) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+        if (loadAllMedia.length > 0) {
+          callbacksRef.current.onUploadSuccess(loadAllMedia);
+        }
         return;
       }
 
