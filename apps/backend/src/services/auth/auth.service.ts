@@ -271,6 +271,12 @@ export class AuthService {
       provider
     );
     if (user) {
+      // Match LOCAL login: an otherwise-valid provider token must not sign in
+      // a deactivated account. Fail before jwt()/createSession() so the login
+      // boundary never reports success or opens a refresh session for it.
+      if (!user.activated) {
+        throw new BadRequestException('User is not activated');
+      }
       return { user, addedOrg: false as const };
     }
 
@@ -512,6 +518,12 @@ export class AuthService {
       provider as Provider
     );
     if (checkExists) {
+      // Same rule as loginOrRegisterProvider: never mint a callback JWT (the
+      // controller then opens a refresh session) for a deactivated account.
+      // BadRequestException keeps the OAuth callback a recoverable 400.
+      if (!checkExists.activated) {
+        throw new BadRequestException('User is not activated');
+      }
       const jwt = await this.jwt(checkExists);
       return { jwt, userId: checkExists.id };
     }
