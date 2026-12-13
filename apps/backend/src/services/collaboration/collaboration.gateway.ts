@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as http from 'http';
-import * as ws from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 
 interface RoomClients {
-  clients: Set<ws.WebSocket>;
+  clients: Set<WebSocket>;
   ydoc: Y.Doc;
   cleanupTimer?: ReturnType<typeof setTimeout>;
 }
@@ -12,14 +12,22 @@ interface RoomClients {
 @Injectable()
 export class CollaborationGateway {
   private readonly logger = new Logger(CollaborationGateway.name);
-  private wss: ws.Server | null = null;
+  private wss: WebSocketServer | null = null;
   private rooms = new Map<string, RoomClients>();
-  private clientRoom = new WeakMap<ws.WebSocket, string>();
+  private clientRoom = new WeakMap<WebSocket, string>();
 
   initialize(server: http.Server, auth?: (token: string) => Promise<{userId: string; orgId: string} | null>) {
-    this.wss = new ws.Server({ server, path: '/collaboration' });
+    this.wss = new WebSocketServer({ server, path: '/collaboration' });
 
     this.wss.on('connection', (socket, req) => {
+      // Attach the error listener before any branch below can close the socket.
+      // `ws` re-emits receiver errors (such as WS_ERR_EXPECTED_MASK from an
+      // unmasked client frame) on the WebSocket, and an EventEmitter 'error'
+      // with no listener is rethrown as an uncaught exception. A rejected
+      // socket can still receive a frame while its close handshake is in
+      // flight, so this must cover the 4001/4002 rejection paths too.
+      socket.on('error', (err) => this.logger.warn(`Socket error: ${err.message}`));
+
       const url = new URL(req.url || '/', `http://${req.headers.host}`);
       const token = url.searchParams.get('token') || this._extractTokenFromCookie(req);
 
@@ -53,7 +61,7 @@ export class CollaborationGateway {
     await new Promise<void>((resolve) => wss.close(() => resolve()));
   }
 
-  private _handleConnection(socket: ws.WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
+  private _handleConnection(socket: WebSocket, req: http.IncomingMessage, url: URL, orgId?: string) {
       const rawRoom = url.searchParams.get('room') || 'default';
       const roomName = orgId ? `${orgId}:${rawRoom}` : rawRoom;
 
@@ -86,7 +94,7 @@ export class CollaborationGateway {
           Y.applyUpdate(r.ydoc, update);
 
           r.clients.forEach((client) => {
-            if (client !== socket && client.readyState === ws.WebSocket.OPEN) {
+            if (client !== socket && client.readyState === WebSocket.OPEN) {
               client.send(data);
             }
           });
@@ -114,15 +122,13 @@ export class CollaborationGateway {
           }, 300000);
         }
       });
-
-      socket.on('error', (err) => this.logger.warn(`Socket error: ${err.message}`));
   }
 
   getConnectedCount(roomName: string): number {
     const room = this.rooms.get(roomName);
     if (!room) return 0;
     return Array.from(room.clients).filter(
-      (c) => c.readyState === ws.WebSocket.OPEN
+      (c) => c.readyState === WebSocket.OPEN
     ).length;
   }
 
