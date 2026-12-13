@@ -501,6 +501,10 @@ export function useUppyUploader(props: {
                     saved: loadAllMedia.length,
                     total: toSave.length,
                     files: failedNames.join(', '),
+                    // File names are user text: the toast renders them as
+                    // React text nodes, so i18next's HTML escaping would only
+                    // show entities (a&amp;b) instead of the literal name.
+                    interpolation: { escapeValue: false },
                   }
                 )
               : tRef.current(
