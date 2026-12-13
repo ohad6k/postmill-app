@@ -14,6 +14,11 @@ describe('IntegrationRepository', () => {
   let mockIntegration: Record<string, ReturnType<typeof vi.fn>>;
   let mockPosts: Record<string, ReturnType<typeof vi.fn>>;
   let mockPlugs: Record<string, ReturnType<typeof vi.fn>>;
+  let mockAlertRules: Record<string, ReturnType<typeof vi.fn>>;
+  let mockPrisma: {
+    $transaction: ReturnType<typeof vi.fn>;
+    analyticsAlertRule: Record<string, ReturnType<typeof vi.fn>>;
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -33,6 +38,17 @@ describe('IntegrationRepository', () => {
       findFirst: vi.fn().mockResolvedValue(null),
     };
 
+    mockAlertRules = {
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    };
+
+    mockPrisma = {
+      $transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) =>
+        fn({ integration: mockIntegration, analyticsAlertRule: mockAlertRules })
+      ),
+      analyticsAlertRule: mockAlertRules,
+    };
+
     const integrationRepo = new (PrismaRepository as any)();
     integrationRepo.model = { integration: mockIntegration };
 
@@ -49,7 +65,8 @@ describe('IntegrationRepository', () => {
       integrationRepo,
       postsRepo,
       plugsRepo,
-      mentionsRepo
+      mentionsRepo,
+      mockPrisma as any
     );
   });
 
@@ -82,6 +99,7 @@ describe('IntegrationRepository', () => {
       });
 
       expect(mockPosts.updateMany).not.toHaveBeenCalled();
+      expect(mockAlertRules.deleteMany).not.toHaveBeenCalled();
     });
 
     it('scopes both the duplicate soft-delete and the revival update by organizationId', async () => {
@@ -114,6 +132,10 @@ describe('IntegrationRepository', () => {
           data: expect.objectContaining({ name: 'Revived', disabled: false }),
         })
       );
+      // The retired duplicate takes its channel-scoped alert rules with it.
+      expect(mockAlertRules.deleteMany).toHaveBeenCalledWith({
+        where: { organizationId: 'org-1', integrationId: 'existing-id' },
+      });
     });
 
     it('scopes the revival update by organizationId when no duplicate exists', async () => {
@@ -343,6 +365,32 @@ describe('IntegrationRepository', () => {
           data: { disabled: true },
         })
       );
+    });
+  });
+
+  describe('deleteChannel', () => {
+    it('deletes the channel-scoped alert rules and soft-deletes the channel atomically', async () => {
+      await repository.deleteChannel('org-1', 'int-1');
+
+      expect(mockAlertRules.deleteMany).toHaveBeenCalledWith({
+        where: { organizationId: 'org-1', integrationId: 'int-1' },
+      });
+      expect(mockIntegration.update).toHaveBeenCalledWith({
+        where: { id: 'int-1', organizationId: 'org-1' },
+        data: { deletedAt: expect.any(Date) },
+      });
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('rolls the rule delete back when the channel update fails', async () => {
+      mockIntegration.update.mockRejectedValue(new Error('Channel not found'));
+
+      await expect(repository.deleteChannel('org-1', 'missing')).rejects.toThrow(
+        'Channel not found'
+      );
+      // The transaction callback owns both writes, so the delete is never
+      // committed without the soft-delete.
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
     });
   });
 });

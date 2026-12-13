@@ -22,6 +22,7 @@ type Tx = {
   mediaProviderConfig: { upsert: ReturnType<typeof vi.fn>; findMany: ReturnType<typeof vi.fn> };
   orgDefaultModel: { updateMany: ReturnType<typeof vi.fn> };
   organization: { updateMany: ReturnType<typeof vi.fn> };
+  analyticsAlertRule: { deleteMany: ReturnType<typeof vi.fn> };
   // legacy secret re-encryption targets not already listed above
   // (findMany returns [] = nothing to rewrite)
   integration: { findMany: ReturnType<typeof vi.fn> };
@@ -51,6 +52,7 @@ const makeTx = (): Tx => ({
   mediaProviderConfig: { upsert: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
   orgDefaultModel: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   organization: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+  analyticsAlertRule: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
   integration: { findMany: vi.fn().mockResolvedValue([]) },
   orgProviderConfiguration: { findMany: vi.fn().mockResolvedValue([]) },
   contentPackConfig: { findMany: vi.fn().mockResolvedValue([]) },
@@ -396,6 +398,29 @@ describe('BackfillService — AI/media default models', () => {
     await makeServiceWithSeed().backfill();
 
     expect(mockMarkApplied).toHaveBeenCalledWith('backfill:AI/media default models');
+  });
+});
+
+describe('BackfillService — alert rules for deleted channels', () => {
+  it('deletes only rules whose channel is soft-deleted and is ledger-gated', async () => {
+    const tx = makeTx();
+    tx.analyticsAlertRule.deleteMany.mockResolvedValue({ count: 1 });
+    const ledger = {
+      wasApplied: vi.fn().mockResolvedValue(false),
+      markApplied: vi.fn().mockResolvedValue(undefined),
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (t: Tx) => Promise<void>) => fn(tx)),
+    };
+
+    await new BackfillService(prisma as never, ledger as never).backfill();
+
+    expect(tx.analyticsAlertRule.deleteMany).toHaveBeenCalledWith({
+      where: { integration: { is: { deletedAt: { not: null } } } },
+    });
+    expect(ledger.markApplied).toHaveBeenCalledWith(
+      'backfill:alert rules for deleted channels',
+    );
   });
 });
 
