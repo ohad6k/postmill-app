@@ -4831,6 +4831,8 @@
   "remove_from_post": "Uit bericht verwijderen",
   "failed_to_load_templates": "Sjablonen laden mislukt",
   "upload_in_progress": "Er wordt nog geüpload. Wacht even en probeer het dan opnieuw.",
+  "media_saved_after_leaving_composer": "{{count}} bestand(en) zijn geüpload naar Bestanden nadat je de composer verliet. Open Bestanden om ze te vinden.",
+  "open_files": "Bestanden openen",
   "invalid_value": "Ongeldige waarde",
   "failed_to_update_plug": "Plug bijwerken mislukt",
   "plug_updated": "Plug bijgewerkt",

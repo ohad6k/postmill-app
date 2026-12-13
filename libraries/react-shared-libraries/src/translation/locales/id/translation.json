@@ -4831,6 +4831,8 @@
   "remove_from_post": "Hapus dari postingan",
   "failed_to_load_templates": "Gagal memuat template",
   "upload_in_progress": "Unggahan sedang berlangsung, harap tunggu lalu coba lagi.",
+  "media_saved_after_leaving_composer": "{{count}} file selesai diunggah ke Files setelah Anda meninggalkan komposer. Buka Files untuk menemukannya.",
+  "open_files": "Buka Files",
   "invalid_value": "Nilai tidak valid",
   "failed_to_update_plug": "Gagal memperbarui plug",
   "plug_updated": "Plug diperbarui",

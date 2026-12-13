@@ -8,6 +8,7 @@ const mockImportFromPath = vi.fn();
 const mockSaveFile = vi.fn();
 const mockBulkSave = vi.fn();
 const mockGetByIds = vi.fn();
+const mockNotifySavedMedia = vi.fn();
 const mockGetFolder = vi.fn();
 const mockGetFolderContents = vi.fn();
 const mockGetTrashed = vi.fn();
@@ -37,6 +38,7 @@ vi.mock('@postmill-ai/nestjs-libraries/database/prisma/file/file.service', () =>
     saveFile = mockSaveFile;
     bulkSave = mockBulkSave;
     getByIds = mockGetByIds;
+    notifySavedMedia = mockNotifySavedMedia;
     getFolder = mockGetFolder;
     getFolderContents = mockGetFolderContents;
     getTrashed = mockGetTrashed;
@@ -159,6 +161,7 @@ describe('FilesController', () => {
       'uploadServer',
       'uploadSimple',
       'saveMedia',
+      'savedMediaNotice',
       'deleteFile',
       'saveMediaInformation',
       'getFolderTree',
@@ -367,6 +370,28 @@ describe('FilesController', () => {
       const result = await controller.saveMedia(org, { path: 'https://cdn.example.com/x.png' } as any);
       expect(result).toBe(false);
       expect(mockImportFromPath).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // POST /saved-notice
+  // ---------------------------------------------------------------------------
+  describe('POST /saved-notice', () => {
+    it('notifies only the authenticated uploader for the org-owned file ids', async () => {
+      const controller = makeController();
+      const user = { id: 'user-1' } as any;
+      mockNotifySavedMedia.mockResolvedValue({ notified: true });
+
+      const result = await controller.savedMediaNotice(user, org, {
+        fileIds: ['file-1', 'file-2'],
+      });
+
+      expect(mockNotifySavedMedia).toHaveBeenCalledWith(
+        'org-1',
+        'user-1',
+        ['file-1', 'file-2']
+      );
+      expect(result).toEqual({ notified: true });
     });
   });
 
