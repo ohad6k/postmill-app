@@ -787,6 +787,59 @@ describe('AiMediaService', () => {
       const result = await service.speechToText(Buffer.from('audio'), { orgId: 'org-1' });
       expect(result).toBe('text');
     });
+
+    it('returns the transcript without failing over when the job-history write fails', async () => {
+      const deepgram = makeAdapter('deepgram', { stt: true }, {
+        speechToText: vi.fn().mockResolvedValue('first transcript'),
+      });
+      const openai = makeAdapter('openai', { stt: true }, {
+        speechToText: vi.fn().mockResolvedValue('second transcript'),
+      });
+      const { service } = setup([deepgram, openai]);
+      mockCreateMediaJob.mockRejectedValueOnce(new Error('database unavailable'));
+
+      const result = await service.speechToText(Buffer.from('audio'), { orgId: 'org-1' });
+
+      expect(result).toBe('first transcript');
+      expect(deepgram.speechToText).toHaveBeenCalledTimes(1);
+      expect(openai.speechToText).not.toHaveBeenCalled();
+    });
+
+    it('returns the transcript when the job-history write fails with a single provider', async () => {
+      const adapter = makeAdapter('deepgram', { stt: true }, {
+        speechToText: vi.fn().mockResolvedValue('the transcript'),
+      });
+      const { service } = setup([adapter]);
+      mockCreateMediaJob.mockRejectedValueOnce(new Error('database unavailable'));
+
+      const result = await service.speechToText(Buffer.from('audio'), { orgId: 'org-1' });
+
+      expect(result).toBe('the transcript');
+    });
+  });
+
+  describe('speechToTextWords', () => {
+    it('returns the words without falling back to plain STT when the job-history write fails', async () => {
+      const transcript = {
+        text: 'hello world',
+        words: [
+          { word: 'hello', start: 0, end: 0.5 },
+          { word: 'world', start: 0.5, end: 1 },
+        ],
+      };
+      const adapter = makeAdapter('deepgram', { stt: true }, {
+        speechToTextWords: vi.fn().mockResolvedValue(transcript),
+        speechToText: vi.fn().mockResolvedValue('fallback transcript'),
+      });
+      const { service } = setup([adapter]);
+      mockCreateMediaJob.mockRejectedValueOnce(new Error('database unavailable'));
+
+      const result = await service.speechToTextWords(Buffer.from('audio'), { orgId: 'org-1' });
+
+      expect(result).toEqual(transcript);
+      expect(adapter.speechToTextWords).toHaveBeenCalledTimes(1);
+      expect(adapter.speechToText).not.toHaveBeenCalled();
+    });
   });
 
   // ── Image edits ──
