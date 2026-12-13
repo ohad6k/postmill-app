@@ -32,13 +32,19 @@ interface SaveOptions {
 export class AiDesignerSaverService {
   private readonly _logger = new Logger(AiDesignerSaverService.name);
   /**
-   * Storage paths of the un-registered page buffers, per design. Every
-   * intermediate save writes a fresh set; the superseded set is deleted here
-   * so a 10-pass QC loop holds one set per design, not ten. The critic reads
-   * a set between saves, never across one, so deletion is safe. Cleared by
-   * `registerPreviews`, when the final set becomes the delivery files.
+   * The un-registered page buffers a design's last save wrote — path plus the
+   * exact byte count — keyed by design. Every intermediate save writes a
+   * fresh set; the superseded set is deleted here so a 10-pass QC loop holds
+   * one set per design, not ten. The critic reads a set between saves, never
+   * across one, so deletion is safe. The sizes are what `registerPreviews`
+   * stamps on the delivery `File` rows, so delivery neither re-renders nor
+   * re-reads the pages. Cleared by `registerPreviews`, when the final set
+   * becomes the delivery files.
    */
-  private readonly _transientPreviewPaths = new Map<string, string[]>();
+  private readonly _transientPreviews = new Map<
+    string,
+    { path: string; size: number }[]
+  >();
 
   constructor(
     private readonly _renderService: DesignRenderService,
@@ -144,16 +150,40 @@ export class AiDesignerSaverService {
         path: preview.url,
         type: 'image/png',
         folderId: options.saveFolderId ?? null,
+        // The delivered rows are what the org's Files usage (and hosted
+        // quota) count — a size-less row stores 0 and is invisible to the
+        // meter, so the write that produced this page would never be paid
+        // for (KAN-1678). `saveGeneratedMedia` quota-checks this count too.
+        fileSize: await this._deliveredPreviewSize(orgId, designId, preview.url),
       });
       outputPreviews.push({ ...preview, fileId: file.id });
       pageIndex++;
     }
     // The tracked buffers are the delivered files now — never deleted.
-    this._transientPreviewPaths.delete(designId);
+    this._transientPreviews.delete(designId);
     await this._designService.updateDesign(orgId, designId, {
       previewFileId: outputPreviews[0]?.fileId,
     });
     return outputPreviews;
+  }
+
+  /**
+   * Byte size of a buffer this design's last save wrote. Normally a map
+   * lookup (the save recorded the exact `page.length` it handed the adapter);
+   * a set this instance did not write falls back to reading the stored object
+   * so a delivery row can never silently land as 0 bytes.
+   */
+  private async _deliveredPreviewSize(
+    orgId: string,
+    designId: string,
+    path: string
+  ): Promise<number> {
+    const tracked = this._transientPreviews
+      .get(designId)
+      ?.find((buffer) => buffer.path === path);
+    if (tracked) return tracked.size;
+    const adapter = await this._storageService.getLocalAdapterForOrg(orgId);
+    return (await adapter.readFile(path)).length;
   }
 
   private async _renderAndPersistFiles(
@@ -252,12 +282,16 @@ export class AiDesignerSaverService {
     const baseName = options.name || 'ai-design';
 
     const outputPreviews: AiDesignerRenderResult['outputPreviews'] = [];
-    const writtenPaths: string[] = [];
+    const written: { path: string; size: number }[] = [];
     let pageIndex = 0;
     for (const page of pages) {
       const output = doc.outputs[pageIndex];
+      // Quota-gate the write itself, like every other buffer path: without it
+      // an over-quota org still writes these preview objects (transient or
+      // delivered) and only discovers the overage when the row insert runs.
+      await this._storageService.assertWithinQuota(orgId, page.length);
       const path = await adapter.writeBuffer(page, 'image/png');
-      writtenPaths.push(path);
+      written.push({ path, size: page.length });
       if (register) {
         const file = await this._fileService.saveGeneratedMedia(orgId, {
           name: `${baseName}-${output?.formatId || pageIndex}.png`,
@@ -287,14 +321,14 @@ export class AiDesignerSaverService {
     if (!register && designId) {
       // Superseded intermediate buffers are trash the moment the new set is
       // written. Best-effort: a delete failure must not fail the save.
-      const previous = this._transientPreviewPaths.get(designId) ?? [];
-      this._transientPreviewPaths.set(designId, writtenPaths);
+      const previous = this._transientPreviews.get(designId) ?? [];
+      this._transientPreviews.set(designId, written);
       for (const stale of previous) {
         try {
-          await adapter.removeFile(stale);
+          await adapter.removeFile(stale.path);
         } catch (err) {
           this._logger.warn(
-            `Failed to remove a superseded preview buffer ${stale}: ${aiDesignerFailureLog(err)}`
+            `Failed to remove a superseded preview buffer ${stale.path}: ${aiDesignerFailureLog(err)}`
           );
         }
       }

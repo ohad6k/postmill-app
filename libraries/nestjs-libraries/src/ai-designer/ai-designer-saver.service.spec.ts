@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiDesignerSaverService } from './ai-designer-saver.service';
 
@@ -30,7 +31,10 @@ describe('AiDesignerSaverService file naming', () => {
     writeBuffer: ReturnType<typeof vi.fn>;
     removeFile: ReturnType<typeof vi.fn>;
   };
-  let storageService: { getLocalAdapterForOrg: ReturnType<typeof vi.fn> };
+  let storageService: {
+    getLocalAdapterForOrg: ReturnType<typeof vi.fn>;
+    assertWithinQuota: ReturnType<typeof vi.fn>;
+  };
   let fileService: { saveGeneratedMedia: ReturnType<typeof vi.fn> };
   let designService: {
     createDesign: ReturnType<typeof vi.fn>;
@@ -56,6 +60,7 @@ describe('AiDesignerSaverService file naming', () => {
     };
     storageService = {
       getLocalAdapterForOrg: vi.fn(async () => adapter),
+      assertWithinQuota: vi.fn(async () => undefined),
     };
     fileService = {
       saveGeneratedMedia: vi.fn(async (_org: string, data: { path: string }) => ({
@@ -295,6 +300,11 @@ describe('AiDesignerSaverService deferred preview registration', () => {
   let adapter: {
     writeBuffer: ReturnType<typeof vi.fn>;
     removeFile: ReturnType<typeof vi.fn>;
+    readFile: ReturnType<typeof vi.fn>;
+  };
+  let storageService: {
+    getLocalAdapterForOrg: ReturnType<typeof vi.fn>;
+    assertWithinQuota: ReturnType<typeof vi.fn>;
   };
   let fileService: { saveGeneratedMedia: ReturnType<typeof vi.fn> };
   let designService: {
@@ -319,6 +329,13 @@ describe('AiDesignerSaverService deferred preview registration', () => {
         .mockResolvedValueOnce('/uploads/pass-2.png')
         .mockResolvedValue('/uploads/pass-n.png'),
       removeFile: vi.fn(async () => undefined),
+      // Safety-net read when a delivered preview was not written by this
+      // saver instance (see `_deliveredPreviewSize`).
+      readFile: vi.fn(async () => Buffer.alloc(64, 3)),
+    };
+    storageService = {
+      getLocalAdapterForOrg: vi.fn(async () => adapter),
+      assertWithinQuota: vi.fn(async () => undefined),
     };
     fileService = {
       saveGeneratedMedia: vi.fn(async (_org: string, data: { path: string }) => ({
@@ -332,11 +349,36 @@ describe('AiDesignerSaverService deferred preview registration', () => {
     };
     service = new AiDesignerSaverService(
       renderService as any,
-      { getLocalAdapterForOrg: vi.fn(async () => adapter) } as any,
+      storageService as any,
       fileService as any,
       designService as any
     );
   });
+
+  const makeTwoPageDoc = () =>
+    ({
+      mode: 'image',
+      outputs: [
+        {
+          id: 'o1',
+          formatId: 'ig-post',
+          name: 'IG',
+          width: 1080,
+          height: 1080,
+          background: '#ffffff',
+          children: [],
+        },
+        {
+          id: 'o2',
+          formatId: 'ig-story',
+          name: 'Story',
+          width: 1080,
+          height: 1920,
+          background: '#ffffff',
+          children: [],
+        },
+      ],
+    } as any);
 
   it('registers no File rows on intermediate QC saves, then mints them once at delivery', async () => {
     // The QC loop: save + fix pass, both unregistered.
@@ -405,5 +447,89 @@ describe('AiDesignerSaverService deferred preview registration', () => {
       registerPreviews: false,
     });
     expect(adapter.removeFile).not.toHaveBeenCalledWith('/uploads/pass-2.png');
+  });
+
+  it('records each delivered page’s own byte size on its File row', async () => {
+    // Two pages of different sizes. Delivery used to register rows from the
+    // already-written objects with no size, so every row stored 0 and escaped
+    // the org's usage/quota meter (KAN-1678).
+    const pages = [Buffer.alloc(4096, 1), Buffer.alloc(512, 2)];
+    renderService.renderAllPages.mockResolvedValue(pages);
+    adapter.writeBuffer.mockReset();
+    adapter.writeBuffer
+      .mockResolvedValueOnce('/uploads/page-0.png')
+      .mockResolvedValueOnce('/uploads/page-1.png');
+
+    const saved = await service.saveDesign(
+      'org1',
+      'user1',
+      'v1',
+      makeTwoPageDoc(),
+      { name: 'announcement-v1', registerPreviews: false }
+    );
+    expect(fileService.saveGeneratedMedia).not.toHaveBeenCalled();
+
+    await service.registerPreviews('org1', saved.designId, saved, {
+      name: 'announcement-v1',
+    });
+
+    expect(
+      fileService.saveGeneratedMedia.mock.calls.map(([, data]) => data.fileSize)
+    ).toEqual([4096, 512]);
+  });
+
+  it('checks the hosted quota with the page bytes before each storage write', async () => {
+    const bytes = Buffer.alloc(2048, 9);
+    renderService.renderAllPages.mockResolvedValue([bytes]);
+
+    await service.saveDesign('org1', 'user1', 'v1', makeDoc(), {
+      name: 'announcement-v1',
+      registerPreviews: false,
+    });
+
+    expect(storageService.assertWithinQuota).toHaveBeenCalledWith(
+      'org1',
+      bytes.length
+    );
+    expect(
+      storageService.assertWithinQuota.mock.invocationCallOrder[0]
+    ).toBeLessThan(adapter.writeBuffer.mock.invocationCallOrder[0]);
+  });
+
+  it('refuses an over-quota page before writing it', async () => {
+    storageService.assertWithinQuota.mockRejectedValue(
+      new HttpException('Hosted storage limit reached.', 402)
+    );
+
+    await expect(
+      service.saveDesign('org1', 'user1', 'v1', makeDoc(), {
+        name: 'announcement-v1',
+        registerPreviews: false,
+      })
+    ).rejects.toMatchObject({ status: 402 });
+    expect(adapter.writeBuffer).not.toHaveBeenCalled();
+    expect(fileService.saveGeneratedMedia).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the stored object size when the write is not tracked', async () => {
+    // A preview set this instance did not write (e.g. registration after a
+    // restart) still must not land as a 0-byte row.
+    const untracked = {
+      designId: 'design-other',
+      variantId: 'v1',
+      outputPreviews: [
+        { formatId: 'ig-post', fileId: '', url: '/uploads/untracked.png' },
+      ],
+    };
+
+    await service.registerPreviews('org1', 'design-other', untracked as any, {
+      name: 'announcement-v1',
+    });
+
+    expect(adapter.readFile).toHaveBeenCalledWith('/uploads/untracked.png');
+    expect(fileService.saveGeneratedMedia).toHaveBeenCalledWith(
+      'org1',
+      expect.objectContaining({ fileSize: 64 })
+    );
   });
 });
