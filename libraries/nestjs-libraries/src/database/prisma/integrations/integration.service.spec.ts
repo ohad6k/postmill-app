@@ -338,7 +338,10 @@ describe('IntegrationService.checkAnalytics', () => {
       {} as any,
       { refresh } as any,
       {} as any,
-      {} as any
+      {} as any,
+      {
+        resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+      } as any
     );
     return { service, analytics, refresh };
   };

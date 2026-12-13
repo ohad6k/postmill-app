@@ -188,6 +188,9 @@ describe('SocialCommentsService — controller-moved logic', () => {
         {},
         {},
         {},
+        {
+          resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+        },
         guardrails as any,
         { getBrand: vi.fn() } as any,
         resolution as any,
@@ -211,6 +214,9 @@ describe('SocialCommentsService — controller-moved logic', () => {
         {},
         {},
         {},
+        {
+          resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+        },
         guardrails as any,
         { getBrand: vi.fn() } as any,
         resolution as any,
@@ -244,6 +250,9 @@ describe('SocialCommentsService — controller-moved logic', () => {
         {},
         {},
         {},
+        {
+          resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+        },
         guardrails as any,
         brands as any,
         undefined,
@@ -273,6 +282,9 @@ describe('SocialCommentsService — controller-moved logic', () => {
         {},
         {},
         {},
+        {
+          resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+        },
         guardrails as any,
         brands as any,
         undefined,
@@ -724,6 +736,7 @@ describe('SocialCommentsService — channel VPN egress', () => {
       {} as any,
       vpnConfigService as any,
       { checkOutput: vi.fn(async (m: string) => m) } as any,
+      { getBrand: vi.fn() } as any,
     );
     return { service, vpnConfigService };
   };
