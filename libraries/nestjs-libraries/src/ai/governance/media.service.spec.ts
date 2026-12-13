@@ -1072,7 +1072,7 @@ describe('AiMediaService', () => {
         expect.stringMatching(/^inline-edit-input-.*\.png$/),
         undefined,
         4,
-        { source: 'media-inline-edit-input' },
+        { internal: 'design-asset', source: 'media-inline-edit-input' },
       );
       expect(fileService.deleteFile).toHaveBeenCalledWith('org-1', 'inline-input-1');
     });
