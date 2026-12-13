@@ -164,6 +164,18 @@ const readXhrErrorMessage = async (
     fallback
   );
 };
+// A refused save (non-2xx) carries the server's reason; a network failure does
+// not. Only the former is worth showing verbatim — the latter is an opaque
+// "Failed to fetch" for the user.
+class SaveMediaError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = 'SaveMediaError';
+  }
+}
 
 export class CompressionWrapper<M = any, B = any> extends Compressor<any, any> {
   override async prepareUpload(fileIDs: string[]) {
@@ -439,34 +451,109 @@ export function useUppyUploader(props: {
           (item) => item.name
         );
 
-        const loadAllMedia = (
-          await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
-              file: await (
-                await fetchRef.current('/files/save-media', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    name,
-                    originalName,
-                    path,
-                  }),
-                })
-              ).json(),
-              order,
-            }))
-          )
-        )
-          .sort((a, b) => {
-            return a.order - b.order;
+        const fallbackMessage = tRef.current(
+          'upload_save_failed',
+          'Could not save the uploaded media.'
+        );
+
+        // /files/save-media persists each file as its own row, so saving the
+        // batch in parallel with Promise.all would discard the rows that
+        // already landed when a later call is refused. Save every result
+        // independently, confirm the files that were saved, and name the ones
+        // that were not.
+        //
+        // A handled 402 (billing dialog), 406 (finish trial) or 403
+        // NO_WORKSPACE (no-workspace screen) settles now and returns the error
+        // envelope instead of a saved file. Check `res.ok` rather than parsing
+        // it into the composer as media.
+        const settled = await Promise.allSettled(
+          toSave.map(async ({ name, path, originalName, order }) => {
+            const response = await fetchRef.current('/files/save-media', {
+              method: 'POST',
+              body: JSON.stringify({
+                name,
+                originalName,
+                path,
+              }),
+            });
+            if (!response.ok) {
+              const message = await readErrorMessage(
+                response,
+                fallbackMessage
+              );
+              throw new SaveMediaError(
+                // NO_WORKSPACE is an internal routing code, not a sentence for
+                // the user; the layout already moved them to /no-workspace.
+                response.status === 403 && message === 'NO_WORKSPACE'
+                  ? fallbackMessage
+                  : message,
+                response.status
+              );
+            }
+            return { file: await response.json(), order };
           })
+        );
+
+        const savedFiles = settled
+          .flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
+          )
+          .sort((a, b) => a.order - b.order)
           .map((p) => p.file);
 
+        const failedFiles = settled.flatMap((result, index) => {
+          if (result.status === 'fulfilled') {
+            return [];
+          }
+          const reason = result.reason;
+          return [
+            {
+              name: toSave[index].name,
+              message:
+                reason instanceof SaveMediaError ? reason.message : fallbackMessage,
+            },
+          ];
+        });
+
+        // The batch is settled either way: an error envelope must never be
+        // attached as saved media, and the composer must not stay locked. The
+        // billing/trial/no-workspace dialog has already been shown by the fetch
+        // wrapper's `afterRequest`; this warning names the files that did not
+        // reach the library.
         setLockedRef.current(false);
         fileOrderIndex = 0;
-        for (const savedFile of loadAllMedia) {
+        for (const savedFile of savedFiles) {
           callbacksRef.current.onFileUploadSuccess?.(savedFile);
         }
-        callbacksRef.current.onUploadSuccess(loadAllMedia);
+
+        if (savedFiles.length > 0) {
+          callbacksRef.current.onUploadSuccess(savedFiles);
+        }
+
+        if (failedFiles.length > 0) {
+          // A single-file batch keeps the server's specific reason. A batch
+          // with several files reports how many were saved and which ones were
+          // not, so a completed file is never left for the user to discover in
+          // the Files library.
+          toastRef.current.show(
+            toSave.length > 1
+              ? tRef.current(
+                  'upload_save_partial',
+                  'Saved {{saved}} of {{total}} files. Could not save: {{files}}',
+                  {
+                    saved: savedFiles.length,
+                    total: toSave.length,
+                    files: failedFiles.map((file) => file.name).join(', '),
+                    // File names are user text and the toast renders them as
+                    // text, so i18next escaping would only show entities
+                    // (Bob&#39;s.png) instead of the literal name.
+                    interpolation: { escapeValue: false },
+                  }
+                )
+              : failedFiles[0].message,
+            'warning'
+          );
+        }
         return;
       }
 
