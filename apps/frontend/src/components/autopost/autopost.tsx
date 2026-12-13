@@ -96,7 +96,7 @@ const AddOrEditAutopost: FC<{ data?: any; reload: () => void }> = ({ data, reloa
   }, [options, form]);
 
   const callBack = useCallback(async (values: any) => {
-    await fetch(data?.id ? `/autopost/${data?.id}` : '/autopost', {
+    const res = await fetch(data?.id ? `/autopost/${data?.id}` : '/autopost', {
       method: data?.id ? 'PUT' : 'POST',
       body: JSON.stringify({
         ...(data?.id ? { id: data.id } : {}),
@@ -104,6 +104,20 @@ const AddOrEditAutopost: FC<{ data?: any; reload: () => void }> = ({ data, reloa
         ...(!syncLast ? { lastUrl } : { lastUrl: '' }),
       }),
     });
+    // The shared fetch returns the response instead of throwing on 4xx/5xx, so a
+    // refused save (402 webhooks cap, 400 validation, 403 RBAC, 500) used to be
+    // toasted as success and closed the modal. Keep the form open and show the
+    // reason; the 402 dialog may already have consumed the envelope, so the body
+    // read is best-effort.
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({} as any));
+      const message = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
+      toast.show(
+        message || t('autopost_save_failed', 'Could not save the autopost rule'),
+        'warning'
+      );
+      return;
+    }
     toast.show(
       data?.id ? t('autopost_updated', 'Autopost updated successfully') : t('autopost_added', 'Autopost added successfully'),
       'success'
@@ -208,7 +222,19 @@ export const Autopost: FC = () => {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
 
-  const list = useCallback(async () => (await fetch('/autopost')).json(), [fetch]);
+  const list = useCallback(async () => {
+    const res = await fetch('/autopost');
+    // The shared fetch returns the response instead of throwing on 4xx/5xx.
+    // Parsing an error envelope as the rule list made `[...data]` throw during
+    // render instead of showing the list's own error state.
+    if (!res.ok) {
+      throw Object.assign(
+        new Error(t('failed_loading_autopost', 'Failed to load auto post rules')),
+        { status: res.status }
+      );
+    }
+    return res.json();
+  }, [fetch, t]);
   const { data, mutate, isLoading, error } = useSWR('autopost', list);
 
   const filtered = useMemo(() => {

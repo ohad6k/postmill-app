@@ -8457,5 +8457,9 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Erfolgreiche Löschungen auf Plattformen können nicht rückgängig gemacht werden. Der Beitrag bleibt in Postmill, damit du die fehlgeschlagenen Kanäle erneut versuchen kannst.",
   "remote_delete_confirmation_one": "{{count}} veröffentlichte Veröffentlichung endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
-  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden."
+  "remote_delete_confirmation_other": "{{count}} veröffentlichte Veröffentlichungen endgültig löschen – aus Postmill und von jeder unterstützten Plattform. Dies kann nicht rückgängig gemacht werden.",
+  "autopost_save_failed": "Autopost-Regel konnte nicht gespeichert werden",
+  "invite_link_unavailable": "Einladung erstellt, aber der Link konnte nicht kopiert werden",
+  "invite_member_failed": "Einladung konnte nicht gesendet werden",
+  "webhook_save_failed": "Webhook konnte nicht gespeichert werden"
 }

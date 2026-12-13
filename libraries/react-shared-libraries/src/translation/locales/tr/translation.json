@@ -8457,5 +8457,9 @@
   "youtube": "YouTube",
   "remote_delete_partial_explanation": "Platformlarda başarılı olan silme işlemleri geri alınamaz. Gönderi Postmill'de kalır; böylece başarısız kanalları yeniden deneyebilirsiniz.",
   "remote_delete_confirmation_one": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz.",
-  "remote_delete_confirmation_other": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz."
+  "remote_delete_confirmation_other": "{{count}} yayınlanmış yayını Postmill'den ve desteklenen tüm platformlardan kalıcı olarak silin. Bu işlem geri alınamaz.",
+  "autopost_save_failed": "Otomatik gönderi kuralı kaydedilemedi",
+  "invite_link_unavailable": "Davet oluşturuldu ancak bağlantı kopyalanamadı",
+  "invite_member_failed": "Davet gönderilemedi",
+  "webhook_save_failed": "Webhook kaydedilemedi"
 }

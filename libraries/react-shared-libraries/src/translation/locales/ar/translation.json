@@ -8785,5 +8785,9 @@
   "remote_delete_confirmation_two": "حذف {{count}} إصدارين منشورين نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
   "remote_delete_confirmation_few": "حذف {{count}} إصدارات منشورة نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
   "remote_delete_confirmation_many": "حذف {{count}} إصدارًا منشورًا نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
-  "remote_delete_confirmation_other": "حذف {{count}} إصدار منشور نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء."
+  "remote_delete_confirmation_other": "حذف {{count}} إصدار منشور نهائيًا من Postmill ومن كل منصة مدعومة. لا يمكن التراجع عن هذا الإجراء.",
+  "autopost_save_failed": "تعذّر حفظ قاعدة النشر التلقائي",
+  "invite_link_unavailable": "تم إنشاء الدعوة، لكن تعذّر نسخ الرابط",
+  "invite_member_failed": "فشل إرسال الدعوة",
+  "webhook_save_failed": "تعذّر حفظ الويب هوك"
 }
