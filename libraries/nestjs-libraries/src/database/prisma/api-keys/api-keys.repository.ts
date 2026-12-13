@@ -17,7 +17,7 @@ export class ApiKeysRepository {
   }
 
   async findActiveByHash(hash: string) {
-    return this.prisma.apiKey.findFirst({
+    const apiKey = await this.prisma.apiKey.findFirst({
       where: {
         hashedKey: hash,
         revokedAt: null,
@@ -48,6 +48,22 @@ export class ApiKeysRepository {
         },
       },
     });
+
+    // A removed membership is deleted and a seat-disabled one is flagged, but
+    // neither touches the key row. Fail closed unless the granting user still
+    // has an enabled membership in the key's OWN organization; membership in
+    // another org must not keep this credential alive.
+    if (
+      !apiKey?.user.organizations.some(
+        (membership) =>
+          membership.organizationId === apiKey.organizationId &&
+          !membership.disabled,
+      )
+    ) {
+      return null;
+    }
+
+    return apiKey;
   }
 
   async revoke(id: string, userId: string, orgId: string) {
