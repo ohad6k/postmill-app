@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { HttpException } from '@nestjs/common';
 
 const mockSafeFetch = vi.fn();
 vi.mock('@postmill-ai/nestjs-libraries/dtos/webhooks/safe.fetch', () => ({
@@ -116,10 +117,15 @@ function makeService() {
     getStandardFolderId: vi.fn().mockResolvedValue('folder-video-1'),
   };
 
-  const storageAdapter = { writeBuffer: vi.fn().mockResolvedValue('/uploads/org-1/artifact.mp4') };
+  const storageAdapter = {
+    writeBuffer: vi.fn().mockResolvedValue('/uploads/org-1/artifact.mp4'),
+    removeFile: vi.fn().mockResolvedValue(undefined),
+  };
   const storageService = {
     getAdapter: vi.fn().mockResolvedValue(storageAdapter),
     getLocalAdapterForOrg: vi.fn().mockResolvedValue(storageAdapter),
+    // KAN-1724: artefact landing admits the hosted storage meter before the write.
+    assertWithinQuota: vi.fn().mockResolvedValue(undefined),
   };
 
   const mediaRepository = {
@@ -654,6 +660,84 @@ describe('MediaJobLifecycleService (§11.2 async job lifecycle)', () => {
       orgSettings.getConfigForProvider.mockResolvedValue(null);
 
       expect(await service.processJob('job-1')).toBe('failed');
+    });
+  });
+
+  describe('artifact landing storage admission (KAN-1724)', () => {
+    function refusableCtx() {
+      const ctx = makeService();
+      ctx.jobs.set('job-1', makeJob());
+      ctx.pollJob.mockResolvedValue({
+        status: 'completed',
+        artifactUrl: 'https://provider.example.com/out.mp4',
+      });
+      mockSafeFetch.mockResolvedValue({
+        ok: true,
+        headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '4' }),
+        arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+      });
+      return ctx;
+    }
+
+    it('checks the hosted quota before the artifact bytes are written', async () => {
+      const { service, storageService, storageAdapter } = refusableCtx();
+
+      expect(await service.processJob('job-1')).toBe('completed');
+
+      expect(storageService.assertWithinQuota).toHaveBeenCalledWith('org-1', 4);
+      expect(storageService.assertWithinQuota.mock.invocationCallOrder[0]).toBeLessThan(
+        storageAdapter.writeBuffer.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('writes nothing and fails the job when the quota refuses the artifact up front', async () => {
+      const { service, jobs, storageService, storageAdapter, mediaRepository } = refusableCtx();
+      storageService.assertWithinQuota.mockRejectedValue(
+        new HttpException(
+          'Hosted storage limit reached. Buy a storage add-on or upgrade your plan.',
+          402,
+        ),
+      );
+
+      expect(await service.processJob('job-1')).toBe('failed');
+
+      // The paid artifact must not be committed just to be refused afterwards.
+      expect(storageAdapter.writeBuffer).not.toHaveBeenCalled();
+      expect(storageAdapter.removeFile).not.toHaveBeenCalled();
+      expect(mediaRepository.saveGeneratedMedia).not.toHaveBeenCalled();
+      expect(jobs.get('job-1')!.status).toBe('failed');
+      expect(jobs.get('job-1')!.error).toContain('Failed to store generated artifact');
+    });
+
+    it('removes the stored object when the save is refused between the gate and the insert', async () => {
+      const { service, jobs, storageAdapter, mediaRepository } = refusableCtx();
+      // The headroom can be consumed by a concurrent write after the pre-write
+      // gate; the insert-time refusal must not leave the object behind.
+      mediaRepository.saveGeneratedMedia.mockRejectedValue(
+        new HttpException(
+          'Hosted storage limit reached. Buy a storage add-on or upgrade your plan.',
+          402,
+        ),
+      );
+
+      expect(await service.processJob('job-1')).toBe('failed');
+
+      expect(storageAdapter.writeBuffer).toHaveBeenCalledTimes(1);
+      expect(storageAdapter.removeFile).toHaveBeenCalledWith('/uploads/org-1/artifact.mp4');
+      expect(jobs.get('job-1')!.status).toBe('failed');
+    });
+
+    it('keeps the original refusal when the orphan cleanup itself fails', async () => {
+      const { service, jobs, storageAdapter, mediaRepository } = refusableCtx();
+      mediaRepository.saveGeneratedMedia.mockRejectedValue(new Error('File row insert failed'));
+      storageAdapter.removeFile.mockRejectedValue(new Error('S3 unreachable'));
+
+      // Cleanup is best-effort: the failure still surfaces as the job failure,
+      // not as an unhandled cleanup error.
+      expect(await service.processJob('job-1')).toBe('failed');
+
+      expect(storageAdapter.removeFile).toHaveBeenCalledWith('/uploads/org-1/artifact.mp4');
+      expect(jobs.get('job-1')!.error).toContain('File row insert failed');
     });
   });
 
