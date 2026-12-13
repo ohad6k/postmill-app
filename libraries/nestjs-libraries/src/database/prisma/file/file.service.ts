@@ -158,8 +158,8 @@ export class FileService {
     const remaining = rows.length - names.length;
     const subject =
       rows.length === 1
-        ? `${label} finished uploading to Files after you left the composer`
-        : `${label}${remaining > 0 ? ` and ${remaining} more` : ''} finished uploading to Files after you left the composer`;
+        ? `${label} finished uploading to Files but could not be attached to your post`
+        : `${label}${remaining > 0 ? ` and ${remaining} more` : ''} finished uploading to Files but could not be attached to your post`;
 
     try {
       await this._notificationService.notify({
@@ -173,9 +173,12 @@ export class FileService {
           fileIds: rows.map((row) => row.id),
         },
         // Only the member who performed the upload, in-app only: this is a
-        // recovery notice for a just-completed action, not an email/push alert.
+        // recovery notice for a just-completed action, not an email, push or
+        // linked-chat alert. `audienceUserIds` also keeps the row out of every
+        // other organization member's bell/list/count queries.
         targetUserIds: [userId],
-        channels: { email: false, push: false, inApp: true },
+        audienceUserIds: [userId],
+        channels: { email: false, push: false, inApp: true, comms: false },
       });
     } catch (err) {
       this._logger.warn(

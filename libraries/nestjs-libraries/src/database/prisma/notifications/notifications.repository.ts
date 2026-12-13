@@ -9,6 +9,11 @@ export interface CreateNotificationInput {
   content: string;
   link?: string;
   metadata?: Record<string, any>;
+  /**
+   * Per-user in-app visibility. Omit/empty for an org-wide row. Non-empty
+   * limits the row to the listed users on list/count/read/delete paths.
+   */
+  audienceUserIds?: string[];
 }
 
 @Injectable()
@@ -28,8 +33,24 @@ export class NotificationsRepository {
         content: input.content,
         link: input.link ?? null,
         metadata: input.metadata ?? null,
+        audienceUserIds: input.audienceUserIds ?? [],
       },
     });
+  }
+
+  /**
+   * Rows with an empty audience are org-wide; otherwise only listed users may
+   * see (or mutate) the row. The public org API passes `userId = ''` and
+   * deliberately keeps the org-wide view.
+   */
+  private _audienceWhere(userId: string) {
+    if (!userId) return {};
+    return {
+      OR: [
+        { audienceUserIds: { isEmpty: true } },
+        { audienceUserIds: { has: userId } },
+      ],
+    };
   }
 
   /**
@@ -85,6 +106,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._audienceWhere(userId),
         reads: {
           none: {
             userId,
@@ -105,6 +127,7 @@ export class NotificationsRepository {
     const where = {
       organizationId,
       deletedAt: null as Date | null,
+      ...this._audienceWhere(userId),
     };
 
     const [notifications, total] = await Promise.all([
@@ -149,6 +172,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._audienceWhere(userId),
       },
       orderBy: { createdAt: 'desc' },
       take: 10,
@@ -184,7 +208,12 @@ export class NotificationsRepository {
   ) {
     // Only mark read a notification that belongs to the caller's org.
     const owned = await this._notifications.model.notifications.findFirst({
-      where: { id: notificationId, organizationId, deletedAt: null },
+      where: {
+        id: notificationId,
+        organizationId,
+        deletedAt: null,
+        ...this._audienceWhere(userId),
+      },
       select: { id: true },
     });
     if (!owned) return;
@@ -212,6 +241,7 @@ export class NotificationsRepository {
       where: {
         organizationId,
         deletedAt: null,
+        ...this._audienceWhere(userId),
         reads: {
           none: {
             userId,
@@ -233,10 +263,11 @@ export class NotificationsRepository {
     });
   }
 
-  async deleteNotification(id: string, organizationId: string) {
-    // Org-scoped soft delete — updateMany so a cross-org id is a no-op, not an IDOR.
+  async deleteNotification(id: string, organizationId: string, userId = '') {
+    // Org-scoped soft delete — updateMany so a cross-org id is a no-op, not an
+    // IDOR. Audience-scoped so a member cannot delete another user's targeted row.
     await this._notifications.model.notifications.updateMany({
-      where: { id, organizationId },
+      where: { id, organizationId, ...this._audienceWhere(userId) },
       data: { deletedAt: new Date() },
     });
   }

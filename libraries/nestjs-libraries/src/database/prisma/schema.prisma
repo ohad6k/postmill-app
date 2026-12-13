@@ -721,6 +721,9 @@ model Notifications {
   content        String
   link           String?
   metadata       Json?
+  // Empty means org-wide (the historical behaviour). A non-empty list makes the
+  // in-app row visible only to those users; see NotificationsRepository.
+  audienceUserIds String[]     @default([])
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   deletedAt      DateTime?

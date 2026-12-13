@@ -35,6 +35,7 @@ LLM-facing ruleset for user-facing notifications in the Postmill monorepo. Cross
 | `digest` | `boolean` | no | `true` ⇒ email obeys per-user `digestFrequency` (see Digest). Default `false`. |
 | `override` | `boolean` | no | `true` ⇒ skip all preference gates (used by `broadcast`). Default `false`. |
 | `targetUserIds` | `string[]` | no | Restrict fan-out to these members. |
+| `audienceUserIds` | `string[]` | no | Restrict in-app row **visibility** to these members (bell/list/count/read/delete). Omit for the historical org-wide row. |
 | `html` | `string` | no | HTML body for digest-queue items. |
 
 Fan-out mechanics (`notify`, :105-194):
@@ -45,8 +46,11 @@ Fan-out mechanics (`notify`, :105-194):
 3. Per member per channel: enabled iff `channels[ch] && masters[ch] &&
    categories[category][ch]` (`_channelEnabled`, :92-103); `override: true` short-
    circuits to enabled; an unknown/legacy category gates on the master only.
-4. In-app: ONE shared `Notification` row created only if ≥1 in-app recipient
-   (:160-171). Email: immediate or digest-routed. Push: per-user FCM send.
+4. In-app: ONE `Notification` row created only if ≥1 in-app recipient
+   (:160-171). By default the row is org-wide; pass `audienceUserIds` to stamp
+   `Notifications.audienceUserIds` so only those users see it in the bell, list,
+   unread count, read paths and delete path (the public org API keeps the
+   org-wide view). Email: immediate or digest-routed. Push: per-user FCM send.
 5. **Comms (4th bucket)**: when `channels.comms`, the active-member ids are handed to
    `CommsDeliveryService.sendToUsers` (`libraries/nestjs-libraries/src/comms/`), which DMs
    linked chat apps (Slack/Telegram/Discord/Matrix/LINE). Gating is **only** each

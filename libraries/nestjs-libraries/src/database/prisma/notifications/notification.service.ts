@@ -35,6 +35,12 @@ export interface NotifyOptions {
   digest?: boolean;
   override?: boolean;
   targetUserIds?: string[];
+  /**
+   * Restrict in-app row visibility to these users. Unlike `targetUserIds`
+   * (delivery fan-out only), this also filters the bell/list/count queries.
+   * Omit for the historical org-wide row.
+   */
+  audienceUserIds?: string[];
   html?: string;
 }
 
@@ -112,8 +118,12 @@ export class NotificationService {
     return this._notificationRepository.markAllAsRead(organizationId, userId);
   }
 
-  async deleteNotification(id: string, organizationId: string) {
-    return this._notificationRepository.deleteNotification(id, organizationId);
+  async deleteNotification(id: string, organizationId: string, userId: string) {
+    return this._notificationRepository.deleteNotification(
+      id,
+      organizationId,
+      userId
+    );
   }
 
   private _defaultChannels(): ChannelToggles {
@@ -145,6 +155,7 @@ export class NotificationService {
       digest = false,
       override = false,
       targetUserIds,
+      audienceUserIds,
       html,
     } = options;
 
@@ -198,6 +209,7 @@ export class NotificationService {
         content: message,
         link,
         metadata,
+        audienceUserIds,
       });
     }
 

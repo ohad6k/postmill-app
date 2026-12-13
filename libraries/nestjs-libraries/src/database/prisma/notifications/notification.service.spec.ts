@@ -135,6 +135,33 @@ describe('NotificationService', () => {
     );
   });
 
+  it('persists an explicit audience on the shared in-app row', async () => {
+    mockGetTeam.mockResolvedValue({
+      users: [
+        { user: { id: 'user-1', email: 'a@b.com' } },
+        { user: { id: 'user-2', email: 'b@b.com' } },
+      ],
+    });
+
+    await service.notify({
+      orgId: 'org-1',
+      category: 'media',
+      title: 'Subject',
+      message: 'Message',
+      targetUserIds: ['user-1'],
+      audienceUserIds: ['user-1'],
+      channels: { email: false, push: false, inApp: true, comms: false },
+    });
+
+    expect(mockCreateNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        audienceUserIds: ['user-1'],
+      })
+    );
+    expect(mockCommsSendToUsers).not.toHaveBeenCalled();
+  });
+
   it('sends digest emails immediately when frequency is instant', async () => {
     mockGetTeam.mockResolvedValue({
       users: [{ user: { id: 'user-1', email: 'a@b.com' } }],
