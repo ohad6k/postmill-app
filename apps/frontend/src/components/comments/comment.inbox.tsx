@@ -13,6 +13,7 @@ import { OnboardingEmptyState } from '@postmill-ai/frontend/components/ui/onboar
 import { FilterIcon, InboxIcon } from '@postmill-ai/frontend/components/ui/icons';
 import { RepliesFilterBar } from './filters/replies.filter.bar';
 import { useIntegrationList } from '@postmill-ai/frontend/components/launches/helpers/use.integration.list';
+import { useCampaigns } from '@postmill-ai/frontend/components/campaigns/hooks/campaign.hooks';
 import { Integrations } from '@postmill-ai/frontend/components/launches/calendar.context';
 import {
   useTeamMembers,
@@ -163,12 +164,12 @@ export const CommentInbox: FC = () => {
     () => (integrationsData || []) as Integrations[],
     [integrationsData]
   );
-  const { data: campaignData } = useSWR('/campaigns', (url: string) =>
-    fetch(url).then((r) => r.json())
-  );
+  const { data: campaignData } = useCampaigns();
+  // Array guard: `/campaigns` is a shared SWR key — a non-array in the cache
+  // (e.g. a readable 402 envelope) must never crash the inbox on `.map`.
   const campaigns = useMemo(
     () =>
-      ((campaignData as Array<{ id: string; name: string }>) || []).map((c) => ({
+      (Array.isArray(campaignData) ? campaignData : []).map((c) => ({
         id: c.id,
         name: c.name,
       })),

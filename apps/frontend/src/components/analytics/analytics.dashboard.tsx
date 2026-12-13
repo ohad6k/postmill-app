@@ -4,8 +4,6 @@ import { FC, useCallback, useMemo } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import useSWR from 'swr';
-import { useFetch } from '@postmill-ai/helpers/utils/custom.fetch';
 import { useOverview } from './hooks/useOverview';
 import { useIntegrationList } from '@postmill-ai/frontend/components/launches/helpers/use.integration.list';
 import { Integrations } from '@postmill-ai/frontend/components/launches/calendar.context';
@@ -20,6 +18,7 @@ import { ErrorBoundary } from './error.boundary';
 import { ExportButton } from './export.button';
 import { ShareButton } from './share.button';
 import { CampaignBand } from './charts/line.chart';
+import { useCampaigns } from '@postmill-ai/frontend/components/campaigns/hooks/campaign.hooks';
 import { InsightsTab } from './views/insights.tab';
 import { InsightsSection } from './views/insights.types';
 import { WatchlistTab } from './views/watchlist.tab';
@@ -48,23 +47,12 @@ function isDataEmpty(data: OverviewResponse | undefined): boolean {
   return !hasKpis && !hasSeries && !hasChannels;
 }
 
-interface CampaignListItem {
-  id: string;
-  name: string;
-  integrationIds?: string[];
-  startDate?: string | null;
-  endDate?: string | null;
-  color?: string | null;
-}
-
 // One hook per resource (repo SWR convention) — the org's campaign list used
 // for the filter dropdown and the overview chart's campaign bands (6.5).
-const useAnalyticsCampaigns = () => {
-  const fetch = useFetch();
-  return useSWR<CampaignListItem[]>('/campaigns', (url: string) =>
-    fetch(url).then((r: Response) => r.json())
-  );
-};
+// Reuse the shared `/campaigns` loader: it checks `res.ok`, so a readable 402
+// envelope (org at its monthly post cap) is an SWR error instead of being
+// parsed as a campaign array that crashes the render on `.map`.
+const useAnalyticsCampaigns = () => useCampaigns();
 
 export const AnalyticsDashboard: FC = () => {
   const t = useT();
@@ -128,7 +116,13 @@ export const AnalyticsDashboard: FC = () => {
   );
 
   const { data: campaignData } = useAnalyticsCampaigns();
-  const campaignList = useMemo(() => campaignData || [], [campaignData]);
+  // Array guard: `/campaigns` is a shared SWR key — a non-array in the cache
+  // (e.g. a readable 402 envelope from another loader) must never crash the
+  // page when it reaches the `.map`/`.filter` sites below.
+  const campaignList = useMemo(
+    () => (Array.isArray(campaignData) ? campaignData : []),
+    [campaignData]
+  );
   const campaigns = useMemo(
     () => campaignList.map((c) => ({ id: c.id, name: c.name })),
     [campaignList]
