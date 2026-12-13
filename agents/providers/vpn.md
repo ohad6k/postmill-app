@@ -90,6 +90,8 @@ Effective catalog resolution lives in `OrgVpnConfigService._regionsFor` (`librar
 
 Channel opt-in: `OrgProviderConfiguration.vpnSelection` (`schema.prisma:875`) — plaintext JSON `{ enabled, identifier, regionId, vpnVersion }` on the *channel* config. At publish time `post.activity.ts` (`libraries/nestjs-libraries/src/inngest/activities/post.activity.ts:119`) resolves it through `OrgVpnConfigService.resolveProxyForChannel` → `VpnDispatcherService.get`; a null resolution (provider disabled, region removed, creds missing/malformed) means the post egresses from the server IP with a logged warning. Deleting a VPN config nulls orphaned `vpnSelection` rows (`_clearOrphanedChannelSelections`).
 
+Every provider call that runs **outside** the publish path resolves the same dispatcher through `OrgVpnConfigService.resolveDispatcherForIntegration(orgId, providerConfigId, providerIdentifier)` and enters it with `runWithVpnDispatcher()`. Covered entry points: live account analytics (`IntegrationService.checkAnalytics`), live per-post analytics (`PostsService.checkPostAnalytics`), inbox comment replies/likes and top-level replies (`SocialCommentsService`), comment sync, dynamic tool dispatch (`IntegrationManager.callTool`, which also serves mention autocomplete), and every token refresh (`RefreshIntegrationService.refreshProcess`, the single chokepoint for scheduled, analytics, comment-sync and inbox refreshes). Resolution is non-fatal: no selection or a resolution failure means direct egress, never a blocked call.
+
 ## Backend runtime path (no new code needed)
 
 - Resolution: `ProviderResolutionService.resolveVpn` (`libraries/nestjs-libraries/src/providers/provider-resolution.service.ts:341`) — kernel is the sole path.

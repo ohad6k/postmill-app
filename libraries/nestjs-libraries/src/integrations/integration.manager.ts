@@ -34,6 +34,8 @@ import {
   PROVIDER_CAPABILITIES,
   ProviderCapability,
 } from '@postmill-ai/nestjs-libraries/integrations/social/provider-capabilities';
+import { OrgVpnConfigService } from '@postmill-ai/nestjs-libraries/vpn/org-vpn-config.service';
+import { runWithVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 @Injectable()
 export class IntegrationManager {
@@ -46,6 +48,7 @@ export class IntegrationManager {
     private _integrationRepository: IntegrationRepository,
     @Inject(forwardRef(() => RefreshIntegrationService))
     private _refreshIntegrationService: RefreshIntegrationService,
+    private _orgVpnConfigService: OrgVpnConfigService,
   ) {}
 
   // Raw social provider singletons, sourced through ProviderResolutionService so
@@ -675,13 +678,25 @@ export class IntegrationManager {
       throw new Error('Function not found');
     }
 
+    // Dynamic tool dispatch (POST /integrations/:id/function, plus mention
+    // autocomplete through the same chokepoint) is an out-of-publish provider
+    // call, so it must egress through the channel VPN when one is selected.
+    const vpnDispatcher =
+      await this._orgVpnConfigService.resolveDispatcherForIntegration(
+        getIntegration.organizationId,
+        getIntegration.providerConfigId,
+        getIntegration.providerIdentifier
+      );
+
     try {
       // @ts-ignore
-      return await integrationProvider[name](
-        getIntegration.token,
-        data,
-        getIntegration.internalId,
-        getIntegration
+      return await runWithVpnDispatcher(vpnDispatcher, () =>
+        integrationProvider[name](
+          getIntegration.token,
+          data,
+          getIntegration.internalId,
+          getIntegration
+        )
       );
     } catch (err) {
       if (err instanceof RefreshToken) {

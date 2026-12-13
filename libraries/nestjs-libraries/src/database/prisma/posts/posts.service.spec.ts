@@ -85,6 +85,7 @@ import {
 } from '@postmill-ai/nestjs-libraries/inngest/inngest.client';
 import { Prisma, State } from '@prisma/client';
 import dayjs from 'dayjs';
+import { getVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 describe('PostsService.enrichPostsWithLatestStats', () => {
   let service: PostsService;
@@ -703,6 +704,9 @@ function makePostsService(overrides: Record<string, any> = {}) {
     getSocialIntegration: vi.fn(),
     getSocialIntegrationUnchecked: vi.fn().mockReturnValue({ maxConcurrentJob: 1 }),
     getSocialProviderName: vi.fn().mockReturnValue('X'),
+    mergeExternalInstanceDetails: vi.fn((_i: any, info: any) => info),
+    requireClientInformation: vi.fn().mockResolvedValue(undefined),
+    ...overrides.integrationManager,
   };
   const ragService = { enqueueIndexJob: vi.fn() };
   const integrationService = {
@@ -743,6 +747,9 @@ function makePostsService(overrides: Record<string, any> = {}) {
     campaignsRepository as any, // _campaignsRepository
     {} as any, // _auditService
     subscriptionService as any, // _subscriptionService
+    (overrides.vpnConfigService ?? {
+      resolveDispatcherForIntegration: vi.fn().mockResolvedValue(undefined),
+    }) as any, // _orgVpnConfigService
   );
 
   return { service, postRepository, integrationManager, integrationService, fileService, shortLinkService, campaignsRepository, subscriptionService, ragService };
@@ -886,6 +893,57 @@ describe('internal post comments', () => {
       message: 'Post not found',
     });
     expect(postRepository.getComments).not.toHaveBeenCalled();
+  });
+});
+
+describe('checkPostAnalytics VPN egress', () => {
+  beforeEach(() => {
+    vi.mocked(isInngestEnabled).mockReturnValue(true);
+    vi.clearAllMocks();
+  });
+
+  it('runs the live per-post analytics fetch through the channel dispatcher', async () => {
+    const dispatcher = { tag: 'vpn' } as any;
+    let seen: unknown;
+    const provider = {
+      postAnalytics: vi.fn(async () => {
+        seen = getVpnDispatcher();
+        return [];
+      }),
+    };
+    const vpnConfigService = {
+      resolveDispatcherForIntegration: vi.fn().mockResolvedValue(dispatcher),
+    };
+    const { service } = makePostsService({
+      postRepository: {
+        getPostById: vi.fn().mockResolvedValue({
+          id: 'post-1',
+          releaseId: 'release-1',
+          integrationId: 'int-1',
+          integration: {
+            id: 'int-1',
+            organizationId: 'org-1',
+            providerIdentifier: 'x',
+            providerConfigId: 'cfg-1',
+            providerVersion: 'v1',
+            internalId: 'internal-1',
+            token: 'token',
+            tokenExpiration: null,
+          },
+        }),
+      },
+      integrationManager: {
+        getSocialIntegrationUnchecked: vi.fn().mockReturnValue(provider),
+      },
+      vpnConfigService,
+    });
+
+    await service.checkPostAnalytics('org-1', 'post-1', Date.now());
+
+    expect(seen).toBe(dispatcher);
+    expect(
+      vpnConfigService.resolveDispatcherForIntegration
+    ).toHaveBeenCalledWith('org-1', 'cfg-1', 'x');
   });
 });
 

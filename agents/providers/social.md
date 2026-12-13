@@ -198,6 +198,7 @@ The bridge exposes these on the kernel capability only when present (presence-pr
 ## 8. Outbound HTTP and error semantics
 
 - **All** platform HTTP goes through `this.fetch(url, options, identifier?)` (inherited from `SocialAbstract`, `social-base.ts:189`). It enforces the SSRF dispatcher, per-channel VPN egress, a 30s default timeout (`OUTBOUND_HTTP_TIMEOUT_MS`), and 429/5xx retry (max 2 retries, 5s backoff). **Never bare `fetch()`.**
+- The dispatcher travels in `AsyncLocalStorage`, so **every entry point that calls a provider outside publish** — live account/per-post analytics, inbox replies/likes, comment sync, dynamic tool calls (`callTool`, incl. mention autocomplete) and token refresh — must resolve it with `OrgVpnConfigService.resolveDispatcherForIntegration()` and run the provider call inside `runWithVpnDispatcher(dispatcher, …)`; otherwise that call egresses from the server IP. `RefreshIntegrationService` establishes the context centrally for every token refresh.
 - Downloading user/stored media URLs uses `safeFetch` from `@postmill-ai/provider-kernel` (port-bound to the real SSRF-safe implementation): `await safeFetch(m.path).then((r) => r.blob())`.
 - Override `handleErrors(body: string, status: number)` to map platform error payloads; return `undefined` to fall through to defaults:
   - `{ type: 'refresh-token', value }` → throws `RefreshTokenError` → the publish pipeline refreshes the token and retries (401 with no handler also becomes `RefreshTokenError`).

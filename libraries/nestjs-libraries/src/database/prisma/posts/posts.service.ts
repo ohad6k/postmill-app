@@ -73,6 +73,8 @@ import { plainToInstance } from 'class-transformer';
 import { stripHtmlValidation } from '@postmill-ai/helpers/utils/strip.html.validation';
 import { weightedLength } from '@postmill-ai/helpers/utils/count.length';
 import { billingEnabled } from '@postmill-ai/helpers/billing/payments.env';
+import { OrgVpnConfigService } from '@postmill-ai/nestjs-libraries/vpn/org-vpn-config.service';
+import { runWithVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 type PostWithConditionals = Post & {
   integration?: Integration;
@@ -130,6 +132,7 @@ export class PostsService {
     private _auditService: AuditService,
     @Inject(forwardRef(() => SubscriptionService))
     private _subscriptionService: SubscriptionService,
+    private _orgVpnConfigService: OrgVpnConfigService,
   ) {}
 
   private _assertNotImported(post?: Pick<Post, 'creationMethod'> | null) {
@@ -311,12 +314,23 @@ export class PostsService {
         ).catch(() => undefined)
       );
 
-      const loadAnalytics = await integrationProvider.postAnalytics(
-        getIntegration.internalId,
-        getIntegration.token,
-        post.releaseId,
-        date,
-        clientInformation
+      // Live per-post analytics is an out-of-publish provider call; scope the
+      // fetch (and the conditional refresh above, wrapped in
+      // RefreshIntegrationService) to the channel's VPN exit.
+      const vpnDispatcher =
+        await this._orgVpnConfigService.resolveDispatcherForIntegration(
+          getIntegration.organizationId,
+          getIntegration.providerConfigId,
+          getIntegration.providerIdentifier
+        );
+      const loadAnalytics = await runWithVpnDispatcher(vpnDispatcher, () =>
+        integrationProvider.postAnalytics(
+          getIntegration.internalId,
+          getIntegration.token,
+          post.releaseId,
+          date,
+          clientInformation
+        )
       );
       await ioRedis.set(
         `integration:${orgId}:${post.id}:${date}`,
