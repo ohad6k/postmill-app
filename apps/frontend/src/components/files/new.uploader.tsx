@@ -426,22 +426,42 @@ export function useUppyUploader(props: {
       if (transloaditRef.current.length > 0) {
         // @ts-ignore
         const allRes = result.transloadit[0].results;
-        const toSave = uniqBy<{ name: string; originalName: string; path: string; order: number }>(
+        // The uploader stamps the selected folder on each file as it is added,
+        // and Transloadit echoes that metadata back as `user_meta`. Read the
+        // fallback once so a result that lost its metadata still lands in the
+        // folder the uploader points at now.
+        const fallbackFolderId = folderIdRef.current || undefined;
+        const toSave = uniqBy<{
+          name: string;
+          originalName: string;
+          path: string;
+          order: number;
+          folderId?: string;
+        }>(
           // @ts-ignore
           Object.values(allRes).flatMap((p: any[]) => {
-            return p.flatMap((item) => ({
-              name: item.url.split('/').pop(),
-              originalName: item.name || '',
-              path: item.url,
-              order: +item.user_meta.addedOrder,
-            }));
+            return p.flatMap((item) => {
+              const metaFolderId = item.user_meta?.folderId;
+              return {
+                name: item.url.split('/').pop(),
+                originalName: item.name || '',
+                path: item.url,
+                order: +item.user_meta.addedOrder,
+                // An add-time empty string means the library root; keep it
+                // distinct from missing metadata, which falls back.
+                folderId:
+                  typeof metaFolderId === 'string'
+                    ? metaFolderId || undefined
+                    : fallbackFolderId,
+              };
+            });
           }),
           (item) => item.name
         );
 
         const loadAllMedia = (
           await Promise.all(
-            toSave.map(async ({ name, path, originalName, order }) => ({
+            toSave.map(async ({ name, path, originalName, order, folderId }) => ({
               file: await (
                 await fetchRef.current('/files/save-media', {
                   method: 'POST',
@@ -449,6 +469,10 @@ export function useUppyUploader(props: {
                     name,
                     originalName,
                     path,
+                    // Without the folder the server files the row at the
+                    // library root, so the open folder's refresh never shows
+                    // the completed upload.
+                    ...(folderId ? { folderId } : {}),
                   }),
                 })
               ).json(),
