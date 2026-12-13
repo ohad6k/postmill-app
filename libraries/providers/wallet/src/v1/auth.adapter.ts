@@ -37,6 +37,50 @@ function hexToUint8Array(hex: string): Uint8Array {
   return uint8Array;
 }
 
+interface WalletPayload {
+  publicKey: string;
+  challenge: string;
+  signature: string;
+}
+
+/**
+ * Decode the callback `code`. It is attacker-controlled, so every failure —
+ * non-base64, non-JSON, JSON null/primitives, or missing/blank identity
+ * fields — is "cannot verify this caller" (`null`) rather than a
+ * SyntaxError/TypeError escaping as a 500 (KAN-1629).
+ */
+function parseWalletPayload(code: string): WalletPayload | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(Buffer.from(code ?? '', 'base64').toString());
+  } catch {
+    return null;
+  }
+
+  // JSON.parse accepts `null` and primitives; reading fields off those would
+  // throw a TypeError. Only a plain object can carry the callback fields.
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+
+  const { publicKey, challenge, signature } = payload as Record<
+    string,
+    unknown
+  >;
+  if (
+    typeof publicKey !== 'string' ||
+    !publicKey.trim() ||
+    typeof challenge !== 'string' ||
+    !challenge.trim() ||
+    typeof signature !== 'string' ||
+    !signature.trim()
+  ) {
+    return null;
+  }
+
+  return { publicKey, challenge, signature };
+}
+
 class WalletAuthCapability implements AuthCapability {
   constructor(private readonly _redis: RedisLike) {}
 
@@ -50,29 +94,35 @@ class WalletAuthCapability implements AuthCapability {
   }
 
   async getToken(code: string): Promise<string> {
-    const { publicKey, challenge, signature } = JSON.parse(
-      Buffer.from(code, 'base64').toString(),
-    );
-
-    if (!publicKey || !challenge || !signature) {
+    const payload = parseWalletPayload(code);
+    if (!payload) {
       return '';
     }
+
+    const { publicKey, challenge, signature } = payload;
 
     const redisGet = await this._redis.get(`wallet:${publicKey}`);
     if (redisGet !== challenge) {
       return '';
     }
 
-    const publicKeyUint8 = bs58.decode(publicKey);
-    const messageUint8 = new TextEncoder().encode(challenge);
-    const signatureUint8 = hexToUint8Array(signature);
-    const isValid = nacl.sign.detached.verify(
-      messageUint8,
-      signatureUint8,
-      publicKeyUint8,
-    );
+    // A malformed key/signature (bad base58, odd-length or non-hex hex, wrong
+    // byte length) is an unverifiable caller, not a server failure: fail closed
+    // so checkExists answers 400 instead of surfacing a 500 to Sentry.
+    try {
+      const publicKeyUint8 = bs58.decode(publicKey);
+      const messageUint8 = new TextEncoder().encode(challenge);
+      const signatureUint8 = hexToUint8Array(signature);
+      const isValid = nacl.sign.detached.verify(
+        messageUint8,
+        signatureUint8,
+        publicKeyUint8,
+      );
 
-    if (!isValid) {
+      if (!isValid) {
+        return '';
+      }
+    } catch {
       return '';
     }
 
@@ -84,9 +134,12 @@ class WalletAuthCapability implements AuthCapability {
       return { id: '', email: '' };
     }
 
-    const { publicKey } = JSON.parse(
-      Buffer.from(providerToken, 'base64').toString(),
-    );
+    const payload = parseWalletPayload(providerToken);
+    if (!payload) {
+      return { id: '', email: '' };
+    }
+
+    const { publicKey } = payload;
 
     return {
       id: String(`wallet_${publicKey}`),

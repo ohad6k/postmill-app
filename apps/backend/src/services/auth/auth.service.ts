@@ -503,6 +503,15 @@ export class AuthService {
       }
       throw error;
     }
+    // An adapter returns '' when it could not verify the caller (Wallet's
+    // missing/expired challenge or bad signature, or a callback payload that
+    // is not decodable JSON). That is a recoverable client error, never a 500,
+    // and must never let getUser('') reach the account lookup (KAN-1629).
+    if (!token || !token.trim()) {
+      throw new BadRequestException(
+        'Sign-in could not be completed. Please restart the sign-in and try again.'
+      );
+    }
     const user = await providerInstance.getUser(token);
     if (!user) {
       throw new Error('Invalid user');

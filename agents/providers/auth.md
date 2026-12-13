@@ -36,6 +36,10 @@ export interface AuthCapability {
 - `getUser` — fetch the user's identity; must return at least `id`. May return `false`.
 - `postRegistration` — optional hook called after a new user/org is created (`AuthService` swallows its errors; a failure never fails registration, `apps/backend/src/services/auth/auth.service.ts:244`).
 
+### Malformed callback payloads
+
+A callback `code`/`providerToken` is attacker-controlled. Adapters that wrap state in it (Wallet's `{publicKey, challenge, signature}` base64 JSON) must parse it defensively: non-base64/non-JSON input, JSON `null`/primitives, missing or blank fields, and undecodable keys or signatures all fail closed as `''` from `getToken`, never as an escaping `SyntaxError`/`TypeError`. `AuthService.checkExists` turns an empty token into a recoverable `400` before it resolves the adapter's user or touches the account table, so `POST /auth/oauth/:provider/exists` answers `400` rather than `500` (and reports nothing to Sentry) for a bot probe or a truncated/expired callback.
+
 ### Missing-email providers (`emailRequired`)
 
 Most adapters must return an email (X/Facebook mint a synthetic `*.login.postmill.local`
