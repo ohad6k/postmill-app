@@ -11,6 +11,7 @@ import { AiSettingsService } from '@postmill-ai/nestjs-libraries/database/prisma
 import { DesignService } from '@postmill-ai/nestjs-libraries/database/prisma/design/design.service';
 import { DesignerDocService } from '@postmill-ai/nestjs-libraries/media/designer-doc/designer-doc.service';
 import { FileService } from '@postmill-ai/nestjs-libraries/database/prisma/file/file.service';
+import { NotificationService } from '@postmill-ai/nestjs-libraries/database/prisma/notifications/notification.service';
 import { StorageService } from '@postmill-ai/nestjs-libraries/database/prisma/storage/storage.service';
 import { AiMediaService } from '@postmill-ai/nestjs-libraries/ai/governance/media.service';
 import { ioRedis } from '@postmill-ai/nestjs-libraries/redis/redis.service';
@@ -148,6 +149,7 @@ export class DesignBulkCreateService extends DesignBulkService {
     private readonly _storageService: StorageService,
     private readonly _aiMediaService: AiMediaService,
     private readonly _designExport: DesignExportService,
+    private readonly _notificationService: NotificationService,
   ) {
     super(renderService);
   }
@@ -843,6 +845,11 @@ export class DesignBulkCreateService extends DesignBulkService {
         inputJson: JSON.stringify(results),
         error: null,
       });
+      // The Bulk Create dialog only polls while it is mounted; closing it (or
+      // the tab) loses the only in-product signal that the batch finished.
+      // Persist an initiator-targeted notice so the designs and ZIP remain
+      // discoverable after a stopped poll.
+      await this._notifyBulkCreateCompleted(orgId, jobId, payload, designIds.length, artifactPath);
     } catch (error) {
       await this._rollbackBulkCreate(
         orgId,
@@ -869,6 +876,50 @@ export class DesignBulkCreateService extends DesignBulkService {
         ioRedis.del(payloadKey(jobId)),
         ioRedis.del(claimKey(jobId)),
       ]);
+    }
+  }
+
+  /**
+   * Persist a completion notice for the member who started the batch. The
+   * dialog's status poll dies with the dialog, so closing it mid-run would
+   * otherwise leave the finished designs and ZIP discoverable only by browsing
+   * Files or the batches list. Best-effort: a notification failure never
+   * changes the recorded completion, and delivery is restricted to the
+   * initiator instead of fanning out to the whole organization.
+   */
+  private async _notifyBulkCreateCompleted(
+    orgId: string,
+    jobId: string,
+    payload: DesignBulkCreatePayload,
+    created: number,
+    artifactUrl: string,
+  ): Promise<void> {
+    if (!payload.userId) return;
+    const link = payload.batchId
+      ? `/media/designer?batchId=${encodeURIComponent(payload.batchId)}`
+      : '/media/designer';
+    const designs = `${created} design${created === 1 ? '' : 's'}`;
+    try {
+      await this._notificationService.notify({
+        orgId,
+        category: 'media',
+        title: 'Bulk Create finished',
+        message: `Bulk Create "${payload.nameBase}" finished: ${designs} and the batch ZIP are ready. The ZIP is in the batch folder in Files.`,
+        link,
+        metadata: {
+          mediaJobId: jobId,
+          batchId: payload.batchId,
+          folderId: payload.folderId,
+          designCount: created,
+          artifactUrl,
+        },
+        targetUserIds: [payload.userId],
+        channels: { email: false, push: false, inApp: true },
+      });
+    } catch (err) {
+      this._logger.warn(
+        `Bulk Create ${jobId}: completion notification failed: ${(err as Error)?.message}`
+      );
     }
   }
 }
