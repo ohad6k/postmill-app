@@ -63,7 +63,12 @@ What the fetch wrapper does automatically:
   `csrf_token` cookie and sends `x-csrf-token`.
 - `afterRequest` (in `layout.context.tsx`) is the session/billing chokepoint: 401/`logout` header →
   redirect `/auth/logout`; `reload`/`onboarding` headers → redirect/reload; **402 → payment dialog**;
-  **406 → finish-trial dialog**. If it returns false the fetch never resolves — don't swallow that.
+  **406 → finish-trial dialog**. The wrapper always settles and returns the response once
+  `afterRequest` finishes; its boolean is legacy and no longer withholds the response. After a
+  402/406 dialog the caller receives the response, so check `res.ok` and reset any in-progress UI
+  (a Transloadit save-media batch confirms the files that persisted and releases the composer lock).
+  `afterRequest` receives a clone of a failure response, so a handler may read the body (the dialog
+  message) without consuming it for the caller.
 
 Standard pattern — one SWR hook per resource, defined per-file (no barrel exports of hooks):
 
