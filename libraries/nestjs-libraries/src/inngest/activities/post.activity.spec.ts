@@ -18,6 +18,7 @@ vi.mock('@postmill-ai/nestjs-libraries/dtos/webhooks/safe.fetch', () => ({
 
 import { PostActivity } from '@postmill-ai/nestjs-libraries/inngest/activities/post.activity';
 import { XDto } from '@postmill-ai/provider-kernel/domains/social-dtos';
+import { getVpnDispatcher } from '@postmill-ai/nestjs-libraries/vpn/vpn.context';
 
 // Minimal constructor stub — the methods under test only touch a handful of deps.
 const build = (over: Partial<Record<string, any>> = {}) => {
@@ -519,6 +520,119 @@ describe('PostActivity.importPublishedPosts', () => {
       organizationId: 'org-1',
     })).resolves.toEqual({ fetched: 0, inserted: 0, skipped: 0 });
     expect(importPublishedPosts).not.toHaveBeenCalled();
+  });
+
+  it('runs the import inside the channel VPN dispatcher', async () => {
+    const dispatcher = { id: 'vpn' } as any;
+    const channelEgress = { resolve: vi.fn().mockResolvedValue(dispatcher) };
+    const listPublishedPosts = vi.fn().mockImplementation(() => {
+      expect(getVpnDispatcher()).toBe(dispatcher);
+      return Promise.resolve(imported);
+    });
+    const { activity } = build({
+      _channelEgressService: channelEgress,
+      _integrationService: { getIntegrationById: vi.fn().mockResolvedValue(integration) },
+      _integrationManager: {
+        getSocialIntegrationUnchecked: vi.fn().mockReturnValue({ listPublishedPosts }),
+        requireClientInformation: vi.fn().mockResolvedValue(undefined),
+        mergeExternalInstanceDetails: vi.fn().mockReturnValue(undefined),
+      },
+      _postsRepository: {
+        importPublishedPosts: vi.fn().mockResolvedValue({ inserted: 1, skipped: 0 }),
+      },
+    });
+
+    await activity.importPublishedPosts({
+      integrationId: 'int-1',
+      organizationId: 'org-1',
+    });
+
+    expect(channelEgress.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'int-1' })
+    );
+    expect(listPublishedPosts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('PostActivity comment VPN egress', () => {
+  const integration = {
+    id: 'int-1',
+    organizationId: 'org-1',
+    providerIdentifier: 'x',
+    providerVersion: 'v1',
+    internalId: 'account-1',
+    providerConfigId: 'config-1',
+    type: 'social',
+    token: 'token',
+  };
+
+  it('runs thread comments inside the channel VPN dispatcher', async () => {
+    const dispatcher = { id: 'vpn' } as any;
+    const channelEgress = { resolve: vi.fn().mockResolvedValue(dispatcher) };
+    const comment = vi.fn().mockImplementation(() => {
+      expect(getVpnDispatcher()).toBe(dispatcher);
+      return Promise.resolve({ id: 'release-2' });
+    });
+    const { activity } = build({
+      _channelEgressService: channelEgress,
+      _postService: {
+        updateTags: vi.fn().mockResolvedValue([
+          { id: 'p1', content: 'thread comment', settings: '{}', image: '[]' },
+        ]),
+        updateMedia: vi.fn().mockResolvedValue([]),
+      },
+      _integrationManager: {
+        getSocialIntegration: vi.fn().mockResolvedValue({
+          editor: 'normal',
+          mentionFormat: '',
+          comment,
+        }),
+        requireClientInformation: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    await activity.postComment(
+      'root-1',
+      'last-1',
+      integration as any,
+      [{ id: 'p1', content: 'thread comment' } as any]
+    );
+
+    expect(channelEgress.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'int-1' })
+    );
+    expect(comment).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs the first comment inside the channel VPN dispatcher', async () => {
+    const dispatcher = { id: 'vpn' } as any;
+    const channelEgress = { resolve: vi.fn().mockResolvedValue(dispatcher) };
+    const comment = vi.fn().mockImplementation(() => {
+      expect(getVpnDispatcher()).toBe(dispatcher);
+      return Promise.resolve({ id: 'release-2' });
+    });
+    const { activity } = build({
+      _channelEgressService: channelEgress,
+      _integrationManager: {
+        getSocialIntegration: vi.fn().mockResolvedValue({
+          editor: 'normal',
+          mentionFormat: '',
+          comment,
+        }),
+        requireClientInformation: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    await activity.postFirstComment(
+      'root-1',
+      integration as any,
+      'first comment'
+    );
+
+    expect(channelEgress.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'int-1' })
+    );
+    expect(comment).toHaveBeenCalledTimes(1);
   });
 });
 
