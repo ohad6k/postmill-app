@@ -74,6 +74,7 @@ export const ThreadFinisher = () => {
                   value={value}
                   totalPosts={1}
                   dummy={dummy}
+                  disableMedia={true}
                 />
               </div>
             </div>
